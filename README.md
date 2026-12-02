@@ -3,7 +3,8 @@
 Code les lieux d'achat déclarés dans l'enquête Budget de famille (un libellé et une commune) dans la
 nomenclature des types de magasins de la BdF :
 
-1. des **règles regex** codent les libellés sans ambiguïté, ou les écartent comme hors champ (`00`) ;
+1. des **règles regex** codent les libellés sans ambiguïté, y compris en `99` (« Commerce sans précision »)
+   ceux qui ne désignent pas un lieu d'achat (`A DOMICILE`, `VIREMENT`…) ;
 2. les autres libellés sont classés par un **LLM de llm.lab** (SSP Cloud), auquel on ajoute un outil de
    **recherche web** (SearXNG en local, ou l'API Serper) par function calling.
 
@@ -74,7 +75,7 @@ décrites dans la [méthodologie](docs/methodologie.md#3-le-pipeline).
 uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--no-force-search] [--nomenclature …]
 
 # Contrôle des règles regex, à relancer après toute modification de rules/rules.py :
-# doit afficher 0 FAUX sur la liste annotée ; écrit codes / hors_champ / ambigus / non_codes dans --sortie
+# doit afficher 0 FAUX sur la liste annotée ; écrit codes / ambigus / non_codes dans --sortie
 uv run -m rules.evaluate_rules data/Liste_Pointsdevente_BDF2026.csv data/liste_magasins_a_coder.csv \
     [--tiers A] [--sortie data/sorties] [--echantillon N] [--voir 623 659]
 

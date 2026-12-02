@@ -7,11 +7,11 @@ et les points les plus techniques. Pour **lancer** les commandes, voir le [READM
 
 Dans l'enquête **Budget de famille**, les ménages notent où ils ont fait chaque dépense. Le but est
 de ranger chacun de ces lieux d'achat (un libellé et une commune) dans la **nomenclature des types de
-magasins** de la Banque de France (BdF).
+magasins** fourni par l'équipe BdF.
 
-La nomenclature compte 76 postes sur trois niveaux emboîtés : `1` → `11` → `111`. On y ajoute le code
-**`00` (« hors champ »)**, propre au projet, pour les libellés qui ne désignent pas un lieu d'achat :
-`A DOMICILE`, `ILLISIBLE`, `VIREMENT`, `PAYPAL`…
+La nomenclature compte 76 postes sur trois niveaux emboîtés : `1` → `11` → `111`. Les libellés qui
+ne désignent pas un lieu d'achat (`A DOMICILE`, `ILLISIBLE`, `VIREMENT`, `PAYPAL`…) reçoivent le code
+**`99` (« Commerce sans précision »)** : on n'ajoute pas de poste à la nomenclature.
 
 Un libellé n'est pas toujours le nom d'une enseigne. Ce peut être une description libre
 (« boulangerie du coin »), un club, une association, un service, un organisme ou une personne. Une
@@ -54,7 +54,7 @@ Le schéma complet est dans [`processus.excalidraw`](processus.excalidraw). Il e
 entrée (CSV ou Parquet : libellé, commune)
   │
   ▼
-1. regex (rules.coder) ──► code / hors_champ ──────────────────────────────┐
+1. regex (rules.coder) ──► code ───────────────────────────────────────────┐
   │ ambigu / aucune                                                       │
   ▼                                                                       │
 2. dédoublonnage par couple (libellé, commune), lecture du cache          │
@@ -70,9 +70,9 @@ entrée (CSV ou Parquet : libellé, commune)
 ```
 
 1. **Regex** (`rules/rules.py`, fonction `coder`). Chaque libellé, une fois normalisé (majuscules,
-   sans accents, ponctuation remplacée par des espaces), est confronté aux 267 règles. Il en sort un
+   sans accents, ponctuation remplacée par des espaces), est confronté aux 266 règles. Il en sort un
    statut :
-   - `code` ou `hors_champ` : le code est posé par la regex, sans appel au LLM ;
+   - `code` : le code est posé par la regex, sans appel au LLM ;
    - `ambigu` (des règles se contredisent) ou `aucune` (aucune règle ne matche) : le libellé passe
      au LLM.
 2. **Dédoublonnage.** Le LLM n'est appelé qu'une fois par couple (libellé, commune) distinct.
@@ -90,10 +90,10 @@ entrée (CSV ou Parquet : libellé, commune)
 
 | Colonne | Contenu |
 |---|---|
-| `code`, `store_type` | Code final et son libellé dans la nomenclature (`00` = hors champ) |
+| `code`, `store_type` | Code final et son libellé dans la nomenclature |
 | `method` | Origine du code : `regex`, `llm`, `error` (échec du LLM) ou `pending` (pas traité) |
-| `regex_status` | `code`, `hors_champ`, `ambigu` ou `aucune` |
-| `regex_rules`, `regex_tier` | Règle(s) gagnante(s) (ex. `412-03A`) et leur tier |
+| `regex_status` | `code`, `ambigu` ou `aucune` |
+| `regex_rules`, `regex_tier` | Règle(s) gagnante(s) (ex. `412-03A`) et leur tier, c.-à-d. leur origine : `A` (liste annotée) ou `B` (analogie, à relire) ; voir § 4.2 |
 | `regex_candidate_codes` | Codes en conflit pour un libellé ambigu (ex. `411,413`) |
 | `llm_model`, `llm_search_provider` | Modèle utilisé ; `searxng`, `serper`, ou `none` avec `--no-websearch` |
 | `llm_websearch`, `llm_search_count`, `llm_queries` | Le modèle a-t-il cherché, combien de fois, avec quelles requêtes |
@@ -120,24 +120,34 @@ Les regex sont gratuites, déterministes et faciles à relire. Sur l'échantillo
   `rules.evaluate_rules` : un libellé annoté ne doit **jamais** recevoir un autre code que le sien.
   Il est accepté, en revanche, qu'il ne soit pas codé.
 - **Niveaux.** Quand plusieurs règles matchent, la règle du niveau le plus bas l'emporte :
-  - 0 : composés prioritaires (60 règles), par ex. `STATION LAVAGE` → 641 bien que le libellé
-    contienne `STATION` ;
-  - 1 : marques et mots spécifiques (196 règles) ;
-  - 2 : mots génériques faibles comme `RESTAURANT`, `BAR` ou `HOTEL` (11 règles).
+  - 0 : composés prioritaires (60 règles). Une expression de plusieurs mots change le sens d'un mot
+    qu'elle contient : `CARREFOUR` seul est codé 111 (hypermarché), mais `STATION CARREFOUR` est codé
+    235 (station-service). De même, `FNAC` donne 221 (grande surface culture) mais `FNAC COM` donne
+    313 (boutique en ligne), et `RESTAURANT SCOLAIRE` donne 421 (restauration scolaire) et non 411 ;
+  - 1 : marques et mots spécifiques (195 règles) : `DECATHLON` → 221, `PIZZERIA` → 411,
+    `PISCINE` → 622 ;
+  - 2 : mots génériques faibles (11 règles), comme `HOTEL`, `CHAUSSURES` ou `ASSOCIATION`. Ils ne
+    codent que si rien d'autre ne matche : `CHAUSSURES` seul donne 233 (équipement de la personne),
+    mais `CHAUSSURES DECATHLON` donne 221 et `HOTEL CAMPING` donne 512 (camping).
 - **Pas d'extrapolation.** Si plusieurs codes différents matchent au niveau gagnant, le libellé est
   `ambigu` et part au LLM : `SUPER U LIDL`, par exemple. Les marques qui existent sous plusieurs formats
   (Carrefour, Leclerc, Intermarché, Casino) n'ont de règle que pour les formes que la liste annotée
   distingue. Le mot « marché » n'est jamais une règle à lui seul.
-- **Tiers.**
+- **Tiers.** Le *tier* (mot anglais : « catégorie ») d'une règle indique son **origine**, et donc
+  sa fiabilité. Il est indépendant du niveau : le niveau décide quelle règle l'emporte, le tier dit
+  d'où vient la règle. Il apparaît comme lettre finale de l'identifiant (`412-03A`).
   - A (151 règles) : déduites directement de la liste annotée.
-  - B (116 règles) : extensions par analogie, à partir de connaissances extérieures (`VITO`, `ENGEN`,
+  - B (115 règles) : extensions par analogie, à partir de connaissances extérieures (`VITO`, `ENGEN`,
     `DR <nom>`, `BAR <nom>`…). Elles sont à relire, et on peut les désactiver avec `--tiers A`.
-- **Hors champ.** Le code `00` n'est posé que par des règles exactes, qui portent sur le libellé
-  entier. `A DOMICILE` est hors champ, mais `COIFFEUR A DOMICILE` ne l'est pas.
-- **Commerce plutôt que service.** Un mot comme `BOUTIQUE`, `COMPTOIR`, `MAGASIN`, `FOURNITURES` ou
-  `PRODUITS` (constante `MOTS_COMMERCE`) empêche la règle des soins personnels (623) de s'appliquer.
-  « LA BOUTIQUE DU COIFFEUR » vend des produits capillaires, ce n'est pas un salon : le libellé est
-  laissé au LLM plutôt que codé par une règle écrite pour ce cas précis.
+- **Libellés sans lieu d'achat.** Le code `99` n'est posé par la regex que par des règles exactes,
+  qui portent sur le libellé entier. `A DOMICILE` est codé `99`, mais `COIFFEUR A DOMICILE` reste
+  codé `623`.
+- **Commerce plutôt que service.** La règle des soins personnels (623) code tout libellé qui contient
+  `COIFFEUR`, `COIFFURE`, `INSTITUT DE BEAUTE`… sauf s'il contient aussi un mot qui désigne un
+  commerce : `BOUTIQUE`, `COMPTOIR`, `MAGASIN`, `FOURNITURES`, `PRODUITS`, `GROSSISTE` ou `MATERIEL`
+  (constante `MOTS_COMMERCE`). Ainsi, `SALON DE COIFFURE` est codé 623, mais
+  `LA BOUTIQUE DU COIFFEUR`, une chaîne qui vend des produits de coiffure, ne l'est pas : la regex ne
+  le code pas, et le LLM détermine de quel commerce il s'agit.
 
 ### 4.3 Les conventions de codage passent par des exemples
 

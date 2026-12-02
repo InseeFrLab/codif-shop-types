@@ -8,7 +8,7 @@ evaluate_rules.py : contrôle des règles de rules.py.
 
 UTILISATION
     uv run -m rules.evaluate_rules REFERENCE.csv A_CODER.csv [--tiers A B] [--sortie DOSSIER]
-    (--sortie écrit codes.csv, hors_champ.csv, ambigus.csv et non_codes.csv)
+    (--sortie écrit codes.csv, ambigus.csv et non_codes.csv)
                              [--echantillon N] [--voir CODE ...]
     Les fichiers se téléchargent depuis S3 (aws s3 cp ...). Encodage de la liste à coder : latin-1.
 """
@@ -59,7 +59,7 @@ def main() -> int:
     faux, ambigus, aucun, ok = [], [], [], 0
     for ident, code, lib in ref:
         r = coder(lib, tiers)
-        if r["statut"] in ("code", "hors_champ"):
+        if r["statut"] == "code":
             if r["code"] == code:
                 ok += 1
             else:
@@ -68,7 +68,7 @@ def main() -> int:
             ambigus.append((ident, lib, r["codes_candidats"]))
         else:
             aucun.append((ident, lib))
-    print(f"\n== Référence : {len(ref)} libellés : {ok} bien codés, {len(faux)} FAUX (dont hors champ : {sum(1 for x in faux if x[2] == '00')}), {len(ambigus)} ambigus, {len(aucun)} non codés")
+    print(f"\n== Référence : {len(ref)} libellés : {ok} bien codés, {len(faux)} FAUX, {len(ambigus)} ambigus, {len(aucun)} non codés")
     for x in faux:
         print("  FAUX    ", x)
     for x in ambigus:
@@ -83,15 +83,12 @@ def main() -> int:
     par_code = collections.defaultdict(collections.Counter)  # code -> {libellé: n}
     stats = collections.Counter()
     par_regle = collections.Counter()
-    par_hc = collections.Counter()
     resultats = []
     for lib, ville in lignes:
         if lib not in cache:
             cache[lib] = coder(lib, tiers)
         r = cache[lib]
         stats[r["statut"]] += 1
-        if r["statut"] == "hors_champ":
-            par_hc[lib] += 1
         if r["statut"] == "code":
             stats["tier " + r["tier"]] += 1
             par_code[r["code"]][lib] += 1
@@ -100,7 +97,7 @@ def main() -> int:
         resultats.append((lib, ville, r))
     n = len(lignes)
     print(f"\n== À coder : {n} lignes ({len(cache)} libellés distincts)")
-    for k in ("code", "tier A", "tier B", "hors_champ", "ambigu", "aucune"):
+    for k in ("code", "tier A", "tier B", "ambigu", "aucune"):
         print(f"  {k:8s} {stats[k]:6d}  {100 * stats[k] / n:5.1f} %")
     print("  par code :", " ".join(f"{c}:{sum(v.values())}" for c, v in sorted(par_code.items())))
     print("  règles les plus productives :", ", ".join(f"{i}={c}" for i, c in par_regle.most_common(25)))
@@ -111,8 +108,6 @@ def main() -> int:
             labs = list(cnt)
             pick = rnd.sample(labs, min(a.echantillon, len(labs)))
             print(f"\n-- {code} ({len(labs)} libellés distincts) : " + " | ".join(pick))
-    if "00" in a.voir or "HC" in a.voir:
-        print("\n-- HORS CHAMP : " + " | ".join(f"{l or '(vide)'} x{c}" for l, c in par_hc.most_common()))
     for code in a.voir:
         print(f"\n-- TOUS {code} : " + " | ".join(f"{l}" + (f" x{c}" if c > 1 else "") + f" [{cache[l]['regles'][0]}]" for l, c in par_code[code].most_common()))
 
@@ -125,8 +120,6 @@ def main() -> int:
 
         ecrire("codes.csv", ["MAG_DEP", "COM_DEP", "code", "regles", "tier"],
                [(lib, ville, r["code"], ",".join(r["regles"]), r["tier"]) for lib, ville, r in resultats if r["statut"] == "code"])
-        ecrire("hors_champ.csv", ["MAG_DEP", "COM_DEP", "code", "regles"],
-               [(lib, ville, r["code"], ",".join(r["regles"])) for lib, ville, r in resultats if r["statut"] == "hors_champ"])
         ecrire("ambigus.csv", ["MAG_DEP", "COM_DEP", "codes_candidats", "regles"],
                [(lib, ville, ",".join(r["codes_candidats"]), ",".join(r["regles"])) for lib, ville, r in resultats if r["statut"] == "ambigu"])
         ecrire("non_codes.csv", ["MAG_DEP", "COM_DEP"],

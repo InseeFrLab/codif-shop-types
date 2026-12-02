@@ -4,8 +4,8 @@ run.py : point d'entrée. Code les enseignes d'un fichier CSV dans la nomenclatu
 PRINCIPE
     Pour chaque ligne (libellé d'enseigne + commune) :
       1. les règles regex (rules.py) essaient de coder le libellé :
-           - "code"       : le code est posé par la regex ;
-           - "hors_champ" : le libellé n'est pas une enseigne -> code "00", sans LLM ;
+           - "code"       : le code est posé par la regex, sans LLM (y compris 99 quand le
+                            libellé n'est pas une enseigne : A DOMICILE, VIREMENT...) ;
            - "ambigu"     : des règles se contredisent  } -> envoyés au LLM
            - "aucune"     : aucune règle ne matche      }    (classification.py, avec recherche web)
       2. le LLM classe les couples (libellé, commune) restants. Chaque résultat est
@@ -15,9 +15,9 @@ PRINCIPE
     Le fichier de sortie reprend toutes les colonnes d'entrée, plus les colonnes ci-dessous.
 
 COLONNES AJOUTÉES
-    code, store_type         code de la nomenclature et son libellé ("00" = hors champ)
+    code, store_type         code de la nomenclature et son libellé
     method                   qui a posé le code : regex | llm | error (échec du LLM) | pending (pas traité)
-    regex_status             résultat de la passe regex : code | hors_champ | ambigu | aucune
+    regex_status             résultat de la passe regex : code | ambigu | aucune
     regex_rules, regex_tier  règles gagnantes (ex. 412-03A) et leur tier (A = déduit de la liste annotée,
                              B = extension à relire)
     regex_candidate_codes    codes en conflit pour un libellé ambigu (ex. 411,413)
@@ -246,10 +246,10 @@ def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, s
     if regex["statut"] == "ambigu":
         values["regex_candidate_codes"] = ",".join(regex["codes_candidats"])
 
-    if regex["statut"] in ("code", "hors_champ"):  # code posé par la regex
+    if regex["statut"] == "code":  # code posé par la regex
         values["method"] = "regex"
         values["code"] = regex["code"]
-        values["store_type"] = rules.HORS_CHAMP_LABEL if regex["statut"] == "hors_champ" else nomenclature.get(regex["code"], "")
+        values["store_type"] = nomenclature.get(regex["code"], "")
         return values
 
     if llm is None:  # pas (encore) traité par le LLM
@@ -335,7 +335,7 @@ def main() -> int:
         regex_results.append(regex_cache[label])
     status_counts = collections.Counter(r["statut"] for r in regex_results)
     print(f"{len(body)} lignes lues dans {args.input}", file=sys.stderr)
-    for status in ("code", "hors_champ", "ambigu", "aucune"):
+    for status in ("code", "ambigu", "aucune"):
         print(f"  regex {status:10s} {status_counts[status]:6d}  ({100 * status_counts[status] / max(len(body), 1):.1f} %)", file=sys.stderr)
 
     # 2. Couples (libellé, commune) à envoyer au LLM, dans l'ordre du fichier
@@ -382,7 +382,7 @@ def main() -> int:
     added_columns = ADDED_COLUMNS + (["trace_json"] if args.trace else [])
     added_rows = []
     for label, city, regex in zip(labels, cities, regex_results):
-        llm = None if regex["statut"] in ("code", "hors_champ") else llm_results.get((label, city))
+        llm = None if regex["statut"] == "code" else llm_results.get((label, city))
         values = build_output_values(regex, llm, nomenclature, args.trace)
         added_rows.append({c: "" if values[c] is None else str(values[c]) for c in added_columns})
     # Cohérence : libellés équivalents (SAS, pluriel, article…) mais codes différents

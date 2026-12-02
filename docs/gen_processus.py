@@ -137,7 +137,7 @@ move(d, x=X_RX + 100 - d["width"] / 2)
 r3 = box("R3", "Oui : code trouvé", X_RX, bottom(d) + 50, GREEN, w=200)
 r4 = box("R4", "Non : au LLM", X_RX + 300, 0, RED, w=200)
 move(r4, y=cy(d) - r4["height"] / 2)
-a3 = ann("aR3", "Y compris le code 00 quand le libellé n'est pas un magasin (« ILLISIBLE », « VIREMENT »…). Le LLM n'est pas appelé.",
+a3 = ann("aR3", "Y compris le code 99 quand le libellé n'est pas un magasin (« ILLISIBLE », « VIREMENT »…). Le LLM n'est pas appelé.",
          X_RX, bottom(r3) + G, 26)
 a4 = ann("aR4", "Aucune règle ne reconnaît le libellé, ou plusieurs règles proposent des codes différents.",
          r4["x"], bottom(r4) + G, 26)
@@ -229,7 +229,7 @@ rows = [
     ["ELEPHANT BLEU", "COUDEKERQUE-BRANCHE", "641", "Service d'entretien, de réparation…", "regex", "641-03A", "", "", ""],
     ["A KABOUL", "ALENCON", "411", "Restauration classique", "llm", "", "true", "haute", "A KABOUL est un restaurant…"],
     ["MK2", "PARIS", "622", "Lieux récréatifs et sportifs (parc…", "llm", "", "false", "basse", "MK2 est une célèbre chaîne de cinémas…"],
-    ["ILLISIBLE", "", "00", "Hors champ (pas une enseigne)", "regex", "00-01A", "", "", ""],
+    ["ILLISIBLE", "", "99", "Commerce sans précision", "regex", "99-01A", "", "", ""],
     ["NOUVELLE ENSEIGNE", "LYON", "", "", "pending", "", "", "", ""],
 ]
 CELL_H, CELL_FS = 34, 14
@@ -262,7 +262,7 @@ for j, (name, w, added) in enumerate(cols):
              color=TXT if i < 4 else "#6a6a6a")
     x += w
 table_bottom = ty + CELL_H * (len(rows) + 1)
-atab = ann("aTAB", "Lignes 1 à 4 : extrait réel de data/shops_coded.csv ; sa colonne llm_confidence est illustrative (extrait antérieur à ce champ). Lignes 5 et 6 (en gris) : exemples fictifs d'un libellé hors champ et d'une ligne pas encore traitée. "
+atab = ann("aTAB", "Lignes 1 à 4 : extrait réel de data/shops_coded.csv ; sa colonne llm_confidence est illustrative (extrait antérieur à ce champ). Lignes 5 et 6 (en gris) : exemples fictifs d'un libellé qui n'est pas un magasin (codé 99) et d'une ligne pas encore traitée. "
     "« method » dit qui a posé le code : regex, llm, error (échec du LLM, retenté au prochain run) ou pending (pas encore traité, par exemple avec --limit ou --no-llm).\n"
     "« regex_rules » donne les règles regex qui ont décidé, au format code-numéro-tier : 112-01A = 1re règle du code 112, "
     "tier A (déduite de la liste annotée ; B = extension à relire). Vide si aucune règle ne reconnaît le libellé ; "
