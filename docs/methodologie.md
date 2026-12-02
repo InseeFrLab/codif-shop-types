@@ -201,9 +201,7 @@ relecture.
 
 ### 4.7 Une réponse par couple (libellé, commune)
 
-La commune aide à lever les homonymies et à cibler la recherche. Le même libellé peut donc recevoir
-deux codes dans deux communes, ce qui est voulu. Le prompt demande au modèle de ne se fier à la
-commune que si elle est cohérente.
+La commune aide à lever les homonymies et à cibler la recherche. Le même libellé peut donc recevoir deux codes dans deux communes, ce qui est voulu. Le prompt indique au modèle qu'un nom de commune, un arrondissement (`PARIS 07`) ou un code postal situent l'enseigne, alors qu'un nombre de 2 ou 3 chiffres est sans doute un numéro de département, qui ne situe que vaguement. Si la commune est vide, la recherche porte sur le libellé seul.
 
 ### 4.8 Contrôle de cohérence
 
