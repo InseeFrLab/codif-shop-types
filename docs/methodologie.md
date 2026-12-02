@@ -241,35 +241,81 @@ la recherche est laissée au choix du modèle dès le premier appel.
 Le prompt s'adapte au mode : la variable `$consignes_recherche` reçoit soit « fais toujours au moins
 une recherche », soit « cherche si tu ne connais pas l'enseigne ».
 
-**Ce que voit le modèle, ce qui est tracé.** `web_search()` renvoie deux choses :
-- un texte compact (titre, URL, extrait), envoyé au modèle ;
-- un dictionnaire détaillé (moteurs qui ont répondu, moteurs en échec avec la raison, résultats), qui
-  est conservé pour la trace (`trace_json`) mais que le modèle ne voit jamais.
+**Ce que le modèle reçoit après une recherche.** Le modèle ne fournit que la requête : le nom exact
+de l'enseigne suivi de la ville, sans mot ajouté (des mots comme « activité » ou « magasin »
+orientent le moteur vers des résultats génériques, surtout quand le nom est un mot courant). Le
+programme envoie cette requête au moteur de recherche, garde les 5 premiers résultats et les rend au
+modèle sous forme de texte : pour chaque résultat, le titre de la page, son adresse et le court
+extrait que le moteur affiche sous le lien. Le modèle ne lit jamais les pages elles-mêmes : il décide
+à partir de ces extraits.
 
-Une erreur de recherche (service arrêté, clé invalide) est renvoyée au modèle sous forme de texte, au
-lieu de faire échouer le programme.
+Ce titre et cet extrait sont produits par le moteur de recherche lui-même (Google, avec Serper) : ni
+Serper ni le programme ne les modifient. Google crée l'extrait surtout à partir du contenu de la
+page, parfois à partir de sa balise meta description, et le choisit selon la requête : une même page
+peut avoir des extraits différents selon la recherche
+([documentation de Google](https://developers.google.com/search/docs/appearance/snippet)). Le titre
+est lui aussi choisi par Google et peut différer du titre de la page
+([documentation](https://developers.google.com/search/docs/appearance/title-link)). Le détail d'un
+appel à Serper est au § 5.2.
 
-Exemple de trace, telle que l'affiche `llm.classify` dans le champ `recherche_web` (le contenu de
-`trace_json` a la même forme) :
+Exemple réel : requête « L'ATELIER Malakoff » envoyée à Serper le 02/12/2026, avec les paramètres du
+programme. Voici, tel quel, le texte que le modèle reçoit :
 
-```json
-{"fournisseur": "searxng", "lancee": true, "recherches": [{
-  "requete": "ELECTRO DEPOT Metz",
-  "moteurs_utilises": ["brave", "google cse"],
-  "moteurs_en_echec": [{"moteur": "duckduckgo", "raison": "CAPTCHA"}],
-  "resultats": [{"titre": "…", "url": "https://…", "moteurs": ["brave", "google cse"]}]}]}
+```
+[1] L'ATELIER, Malakoff - 104 Avenue Pierre Brossolette - Restaurant Avis, Numéro de Téléphone & Photos
+https://www.tripadvisor.fr/Restaurant_Review-g947973-d13144300-Reviews-L_Atelier-Malakoff_Hauts_de_Seine_Ile_de_France.html
+Une cuisine familiale avec de très bonnes surprises. Le poisson est entier et pas en filet. Les recette portugaises à base de porc sont très bonne.
+
+[2] L'atelier Spa et Beauté | Institut Spa et Beauté à Malakoff
+https://latelierspa.com/
+HORAIRES : MARDI au SAMEDI : 10h – 19h00; Avec ou sans rendez-vous. TELEPHONE : 01 70 68 77 40. Accueil · Nos marques; Nos soins. Soins du visage ...
+
+[3] Manger chez L'Atelier à Malakoff | Avis & menu - Saboroso
+https://www.saboroso.fr/restaurant/latelier/
+Vendredi auj. 11h00-23h00. Samedi, 11h00-00h00. Dimanche, Fermé. Fiche rapide. Signaler une erreur. Cuisine, Portugaise. Prix, €€. Terrasse, Non. Familles, Non.
+
+[4] Siège social - EURL L'ATELIER à 92240 MALAKOFF - SIRET 384 630 380 00069
+https://annuaire-entreprises.data.gouv.fr/etablissement/38463038000069
+Son domaine d'activité est : activités des marchands de biens immobiliers (68.10z). Il est domicilié au 31 RUE GABRIEL CRIE 92240 MALAKOFF. Information ...
+
+[5] L'atelier à Malakoff - Carte
+https://lacarte.menu/restaurants/malakoff/latelier-127
+À Malakoff, L'Atelier propose un menu audacieux mêlant Prime Rib, Francesinha et douceurs maison pour un voyage culinaire inoubliable. Poissons. Morue Manière.
 ```
 
-Avec Serper, `moteurs_utilises` vaut toujours `["google"]` et chaque recherche porte un champ
-`credits`.
+L'exemple montre la difficulté quand le nom est un mot courant. Trois résultats sur cinq (1, 3 et 5)
+décrivent le même établissement : un restaurant portugais au 104 avenue Pierre Brossolette. Le 2 est
+un institut de beauté au nom proche (« L'atelier Spa et Beauté ») et le 4 une société immobilière
+homonyme. Le modèle doit retenir l'établissement le plus probable, ou répondre `99` s'il ne peut pas
+trancher. La même requête peut renvoyer d'autres résultats un autre jour, ou même quelques minutes
+plus tard (§ 5.2).
 
-La boucle est réutilisable depuis un autre script :
-`from llm.websearch import run_agent`, puis
-`reponse, recherches = run_agent([{"role": "user", "content": "…"}], provider="serper", force_search=True)`.
+Si la recherche ne trouve rien, le modèle reçoit « Aucun résultat. ». Si elle échoue (Serper
+injoignable, clé invalide), il reçoit « Erreur de recherche : » suivi de la raison. Il peut alors
+chercher autrement ou répondre sans résultats, et le run continue.
 
-La requête attendue est le nom exact de l'enseigne suivi de la ville, sans mot ajouté. Des mots comme
-« activité » ou « magasin » orientent le moteur vers des résultats génériques, surtout quand le nom est
-un mot courant.
+**Ce que le programme garde pour la relecture.** Pour chaque recherche, le programme note aussi la
+requête, les moteurs qui ont répondu ou échoué, et les résultats (titre, adresse et extrait). Les
+résultats sont donc ceux que le modèle a lus, ce qui permet de vérifier sa justification. Le modèle
+ne voit pas cette trace. Elle apparaît dans la colonne `trace_json` (option `--trace`, une entrée par
+recherche) et dans la sortie de `llm.classify`. Pour la même recherche (seul le premier des 5
+résultats est reproduit ici) :
+
+```json
+{"requete": "L'ATELIER Malakoff",
+ "moteurs_utilises": ["google"],
+ "moteurs_en_echec": [],
+ "resultats": [{"titre": "L'ATELIER, Malakoff - 104 Avenue Pierre Brossolette - Restaurant Avis, Numéro de Téléphone & Photos",
+                "url": "https://www.tripadvisor.fr/Restaurant_Review-g947973-d13144300-Reviews-L_Atelier-Malakoff_Hauts_de_Seine_Ile_de_France.html",
+                "extrait": "Une cuisine familiale avec de très bonnes surprises. Le poisson est entier et pas en filet. Les recette portugaises à base de porc sont très bonne.",
+                "moteurs": ["google"]}],
+ "credits": 1}
+```
+
+Les traces produites avant le 02/12/2026 ne contiennent pas les extraits.
+
+Avec Serper, le seul moteur est Google, et la trace indique les crédits consommés. Avec SearXNG, elle
+liste les moteurs interrogés et ceux qui ont échoué (par exemple DuckDuckGo bloqué par un CAPTCHA).
 
 ### 5.2 Les fournisseurs de recherche
 
@@ -287,6 +333,63 @@ pour Serper). Pour ajouter un fournisseur, il suffit d'écrire la fonction et de
 
 Le fournisseur est choisi dans cet ordre : option `--search-provider`, puis variable `SEARCH_PROVIDER`,
 puis `searxng`. `check_provider()` vérifie ses prérequis avant tout appel au modèle.
+
+**Un appel à Serper.** Chaque recherche est une requête HTTP (POST) à l'API de Serper,
+`https://google.serper.dev/search`, avec la clé `SERPER_API_KEY` dans l'en-tête `X-API-KEY`.
+Serper lance alors la recherche sur Google, sans cache (« whenever you call our API we directly
+query Google for the latest results », [FAQ de Serper](https://serper.dev)), et renvoie la page de
+résultats découpée en JSON. `search_serper()` envoie quatre paramètres :
+
+| Paramètre | Valeur | Rôle |
+|---|---|---|
+| `q` | la requête écrite par le modèle, ex. `L'ATELIER Malakoff` | texte recherché |
+| `num` | `5` | nombre maximal de résultats demandés |
+| `gl` | `fr` (variable `SERPER_GL`) | pays : Google favorise les pages de ce pays |
+| `hl` | `fr` (variable `SERPER_HL`) | langue de l'interface de Google |
+
+Chaque appel coûte 1 crédit. Pour chaque résultat, Serper renvoie le titre, le lien, l'extrait, le
+rang, et parfois une note, un nombre d'avis ou une date ; le programme ne garde que le titre, le lien
+et l'extrait.
+
+**Cinq résultats.** Le programme garde les 5 premiers résultats, dans l'ordre de Google, et coupe si
+Serper en renvoie davantage. Des tests ont montré que des résultats supplémentaires semblent ajouter
+du bruit plutôt que du signal.
+
+**La commune n'est qu'un mot de la requête.** La commune est simplement écrite dans la requête
+(`L'ATELIER Malakoff`) : elle ne sert pas à indiquer au moteur d'où chercher. Serper accepte un
+paramètre `location` (par exemple `Malakoff, Ile-de-France, France`) qui simule une recherche faite
+depuis ce lieu ; le programme ne l'utilise pas. Google ne reçoit donc que le pays (`gl`) et les mots
+de la requête.
+
+**Pages web ou fiches d'établissement.** Google affiche notamment deux sortes de résultats : des
+pages web (les résultats dits « organiques » : un titre, un lien, un extrait) et ses propres outils,
+comme les fiches d'établissement de Google Maps (nom, adresse, catégorie, note). Serper les sert par
+des appels distincts : `/search` pour les pages web, `/places` pour les établissements (Serper
+propose aussi une recherche Maps). Pour l'instant, le programme n'appelle que `/search` et ne lit
+que les résultats organiques : obtenir aussi les fiches demanderait un second appel par recherche,
+facturé lui aussi, ce qui doublerait le nombre d'appels et de crédits. Vérifié le 02/12/2026 sur
+5 libellés : aucune des 10 réponses de `/search` ne contenait de fiche d'établissement, et chaque
+appel à `/places` a coûté 1 crédit. Pour « L'ATELIER Malakoff », la fiche indiquait la catégorie
+« Portugaise ».
+
+**Des résultats qui varient.** Une même requête ne renvoie pas toujours les mêmes résultats :
+- Serper interroge Google en direct à chaque appel : les résultats suivent les changements de
+  Google, d'un jour à l'autre et parfois en quelques minutes.
+- `gl=fr` ne limite pas les résultats à la France. Google décrit ce paramètre comme un bonus donné
+  aux pages dont le pays d'origine correspond (« boosts search results whose country of origin
+  matches », [documentation de Google](https://developers.google.com/custom-search/v1/reference/rest/v1/cse/list)) :
+  des pages d'autres pays restent possibles.
+- Google estime aussi le lieu d'une recherche à partir de plusieurs sources, dont l'adresse IP de la
+  machine qui l'envoie ([aide de Google](https://support.google.com/websearch/answer/179386)). Ici,
+  cette machine est un serveur de Serper, et le site de Serper ne précise pas d'où partent ses
+  requêtes : demander une recherche en France (`gl=fr`) ne garantit pas qu'elle parte de France.
+
+Exemple : le 02/12/2026, la requête « L'ATELIER Malakoff » a été envoyée deux fois avec les mêmes
+paramètres, à 20 minutes d'intervalle. Le second appel a donné la liste du § 5.1. Le premier
+renvoyait une liste très différente : trois pages du site de la mairie (portes ouvertes d'ateliers
+d'artistes, atelier de musique), le même restaurant mais par une page Tripadvisor en allemand
+(tripadvisor.de), et une autre société. On ne peut pas dire laquelle des causes ci-dessus a joué.
+Conséquence : un run sans cache n'est pas exactement reproductible.
 
 ### 5.3 Le prompt et la lecture de la réponse
 
@@ -387,6 +490,8 @@ cas cités en exemple dans le prompt ne prouvent rien sur la capacité du modèl
 - SearXNG s'arrête quand le service SSP Cloud redémarre. Certains de ses moteurs renvoient des
   captchas selon l'IP ; la recherche fonctionne alors avec les moteurs restants.
 - Serper est payant : au moins une recherche par libellé envoyé au LLM en mode par défaut.
+- Les résultats de Google varient d'un appel à l'autre, même avec les mêmes paramètres (§ 5.2) : un
+  run sans cache n'est pas exactement reproductible.
 - Chaque appel au LLM est indépendant : le contrôle de cohérence signale les incohérences mais ne
   les corrige pas.
 - Le contrôle de cohérence ignore la commune, et la confiance est déclarée par le modèle lui-même
