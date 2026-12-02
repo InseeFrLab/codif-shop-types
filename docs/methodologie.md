@@ -34,9 +34,9 @@ avec DuckDB (variables `AWS_*` du SSP Cloud). On peut aussi les copier dans `dat
 | `samples/` | `sampling.draw_sample` | Échantillons tirés de la liste à coder : `liste_magasins_a_coder_n<taille>_seed<graine>_<JJMMAAAA>.parquet` | Parquet |
 | `runs/run_JJMMAAAA_HHMM_SS/` | `run.py` | Une sortie par exécution : `<nom>_coded.parquet` | Parquet |
 
-En local, `data/sorties/evaluation_n300_run_26112026_1626_29.csv` contient la relecture manuelle de
-300 lignes, avec un verdict et le code attendu. Il sert de **jeu d'or** pour comparer les runs
-(voir § 6).
+En local, `data/sorties/evaluation_n300_run_26112026_1626_29.csv` contient l'annotation de
+300 lignes **par un agent IA** (verdict et code attendu), non relue par un humain. Il sert de
+**référence provisoire** pour comparer les runs, en attendant des annotations humaines (voir § 6).
 
 Pièges connus dans les données :
 - Les libellés sont en majuscules, presque sans accents, et certains sont mal encodés
@@ -112,7 +112,7 @@ entiers, et les cases vides valent `null`.
 
 Les regex sont gratuites, déterministes et faciles à relire. Sur l'échantillon n300, elles codent
 37 % des lignes avec 94 % de codes justes et moins de 3 % de faux. Le LLM, lui, se trompe environ
-4 fois plus souvent. On ne confie donc au LLM que ce que les regex ne savent pas coder sans risque.
+4 fois plus souvent (annotation par IA, chiffres provisoires, § 6). On ne confie donc au LLM que ce que les regex ne savent pas coder sans risque.
 
 ### 4.2 Comment sont écrites les règles
 
@@ -151,46 +151,33 @@ Les regex sont gratuites, déterministes et faciles à relire. Sur l'échantillo
 
 ### 4.3 Les conventions de codage passent par des exemples
 
-Sur le n300, 19 des 21 erreurs du LLM ne venaient pas d'une enseigne mal identifiée, mais d'une
-**convention de codage inconnue**. Par exemple, une animalerie ou un fleuriste vont en 232, un tabac en
-239, un parking en 659. Le libellé du poste ne permet pas de le deviner.
+Lors des premières tentatives d'évaluation, nous avons constaté que la plupart des erreurs faites par le LLM ne venaient pas d'une enseigne mal identifiée, mais d'une
+**convention de codage inconnue**. Par exemple, une animalerie ou un fleuriste vont en 232, un tabac en 239, un parking en 659. Le libellé du poste de la nomenclature n'est pas assez détaillé et ne permet pas toujours d'attribuer avec certitude le bon code.
 
-La nomenclature enrichie joint donc à chaque code jusqu'à 10 libellés réels de la liste annotée, et le
-prompt demande de suivre ces exemples. C'est la correction qui a le plus d'effet, et elle ne coûte
-aucune recherche. `--nomenclature …/nmcl_magasins.csv` permet de revenir à la nomenclature sans
-exemples, pour comparer.
+Ainsi, dans l'attente d'une nomenclature avec des définitions plus détaillées, nous avons associé à chaque code jusqu'à 10 libellés réels de la liste annotée (celle envoyée par DRTI), et le prompt du LLM demande de suivre ces exemples. Dans les tentatives qui ont suivies, c'est la correction qui a le plus d'effet, et elle ne coûte aucune recherche. `--nomenclature …/nmcl_magasins.csv` permet de revenir à la nomenclature sans exemples, pour comparer.
 
 ### 4.4 La recherche web est obligatoire par défaut
 
-Quand le modèle choisit de ne pas chercher, il se trompe deux fois plus souvent : 20 % de faux, contre
-10 % avec recherche (n300). Un modèle de cette taille surestime ce qu'il sait, et invente une activité
-plausible à partir de la sonorité du nom : PINDER classé en fast-food alors que c'est un cirque.
+Dans les premières versions du processus, le LLM avait le choix de faire appel à une recherche internet pour augmenter son contexte de connaissance. Lui laisser le choix permettait d'économiser des requêtes internet et il semblait judicieux de penser que la « connaissance du monde » du LLM était suffisante pour coder des cas simples. Néanmoins, à la suite des premières évaluations, il s'est avéré que le modèle se trompait deux fois plus souvent sans la recherche web. Il semble que les modèles utilisés surestiment ce qu'ils savent, et inventent une activité plausible à partir de la sonorité du nom : PINDER classé en fast-food alors que c'est un cirque.
 
-D'où `--force-search`, activé par défaut : le premier appel impose l'outil (§ 5.1) et le prompt
-demande de toujours chercher. Le coût est d'au moins une recherche par libellé envoyé au LLM, soit
-environ 13 % de recherches en plus sur le n300. `--no-force-search` laisse la décision au modèle.
+D'où `--force-search`, activé par défaut : le premier appel impose l'outil (§ 5.1) et le prompt demande de toujours chercher. Le coût est d'au moins une recherche par libellé envoyé au LLM, soit environ 13 % de recherches en plus sur les premiers échantillons codés. `--no-force-search` laisse la décision au modèle.
 
 ### 4.5 S'abstenir plutôt que deviner
 
-Le prompt demande de répondre `99` quand l'enseigne n'est identifiée que de façon probable : plusieurs
-homonymes, résultats de recherche qui ne correspondent pas, nom trop générique. Il autorise aussi le
-code du regroupement parent quand le modèle hésite entre deux sous-catégories. Un `99` honnête se
-repère et se relit ; un code faux passe inaperçu.
+Le prompt demande de répondre `99` quand l'enseigne n'est identifiée que de façon probable : plusieurs homonymes, résultats de recherche qui ne correspondent pas, nom trop générique. Il autorise aussi le code du regroupement parent quand le modèle hésite entre deux sous-catégories. Un `99` honnête se repère et se relit ; un code faux passe inaperçu.
 
 Le modèle indique aussi sa **confiance** (`llm_confidence`) :
-- `haute` : activité écrite dans le libellé, ou enseigne identifiée par une source trouvée en
-  recherche ;
+- `haute` : activité écrite dans le libellé, ou enseigne identifiée par une source trouvée en recherche ;
 - `moyenne` : activité sûre, mais hésitation entre deux codes voisins ;
 - `basse` : activité incertaine, avec un code `99` ou un code de regroupement.
 
-Une enseigne que le modèle « connaît » sans l'avoir vérifiée ne peut pas être en confiance `haute`. Pour
-la relecture humaine, commencer par `llm_confidence = basse` et `code = 99`. C'est une confiance
-**déclarée par le modèle**, pas une probabilité calibrée. Une valeur absente ou invalide laisse la
-colonne vide sans faire échouer la ligne.
+Une enseigne que le modèle « connaît » sans l'avoir vérifiée ne peut pas être en confiance `haute`. Pour la relecture humaine, commencer par `llm_confidence = basse` et `code = 99` avec `method = llm` (les `99` posés par la regex sont les libellés sans lieu d'achat, § 4.2). C'est une confiance **déclarée par le modèle**, pas une probabilité calibrée. Une valeur absente ou invalide laisse la colonne vide sans faire échouer la ligne.
 
 ### 4.6 Les pièges d'interprétation
 
-Le prompt rappelle que le libellé décrit une dépense, pas forcément un magasin, et cite deux pièges :
+Le libellé désigne le plus souvent un magasin, mais parfois aussi un club, un service ou une
+description libre. Le prompt demande donc au modèle d'envisager les différentes lectures du
+libellé, et cite deux pièges :
 - « Boutique du / Comptoir du + métier » désigne un magasin de produits pour ce métier, pas le
   service ;
 - `CLUB`, `ASSOCIATION`, `AMICALE`… désignent une adhésion : 622 si c'est un club sportif, 659 sinon.
@@ -206,11 +193,13 @@ La commune aide à lever les homonymies et à cibler la recherche. Le même libe
 ### 4.8 Contrôle de cohérence
 
 Chaque appel au LLM est indépendant : « LES VERGERS DE VENDEE » et « VERGER DE VENDEE » ont reçu deux
-codes différents dans le n300.
+codes différents dans de précedents appels au processus.
 
 En fin de run, les libellés sont regroupés selon une clé normalisée : sans forme juridique (SAS, SARL,
 SNC…), sans article initial et au singulier. Si un groupe a reçu plusieurs codes, chacune de ses lignes
-porte la liste de ces codes dans `coherence_codes`.
+porte la liste de ces codes dans `coherence_codes`. Ce contrôle est déterministe : il compare des
+chaînes de caractères avec des règles fixes, sans appeler le LLM, et donne toujours le même résultat sur
+le même fichier.
 
 La commune n'entre volontairement pas dans la clé. Deux établissements homonymes de villes différentes
 peuvent donc être signalés à tort. C'est un signal de relecture, pas une correction automatique.
@@ -469,9 +458,13 @@ Excalidraw.
 annotés et de la recherche obligatoire). Détail dans le
 [rapport d'évaluation](evaluation_run_26112026_1626_29.md).
 
+> **Chiffres provisoires.** Le code attendu de chaque ligne a été fixé par un agent IA, pas par un
+> humain. Ces taux donnent un ordre de grandeur pour comparer les méthodes et les runs entre eux ;
+> ils seront recalculés quand des annotations humaines seront disponibles.
+
 | Méthode | Lignes | % juste | % faux |
 |---|---:|---:|---:|
-| Regex (code et hors champ) | 112 | 93,8 % | 2,7 % |
+| Regex | 112 | 93,8 % | 2,7 % |
 | LLM avec recherche web | 163 | 83,4 % | 9,8 % |
 | LLM sans recherche | 25 | 76,0 % | 20,0 % |
 | **Total** | **300** | **86,7 %** | **8,0 %** |
@@ -482,9 +475,9 @@ Ce run a motivé plusieurs choix décrits plus haut :
 - l'abstention et la confiance (§ 4.5) ;
 - le contrôle de cohérence (§ 4.8).
 
-Pour mesurer l'effet de ces changements, relancer avec `--no-cache` et comparer au jeu d'or
-`data/sorties/evaluation_n300_run_26112026_1626_29.csv`, de préférence sur un autre échantillon. Les
-cas cités en exemple dans le prompt ne prouvent rien sur la capacité du modèle à généraliser.
+Pour mesurer l'effet de ces changements, relancer avec `--no-cache` et comparer à la référence
+provisoire (annotée par IA) `data/sorties/evaluation_n300_run_26112026_1626_29.csv`, de préférence
+sur un autre échantillon. Les cas cités en exemple dans le prompt ne prouvent rien sur la capacité du modèle à généraliser.
 
 **Limites connues**
 - SearXNG s'arrête quand le service SSP Cloud redémarre. Certains de ses moteurs renvoient des

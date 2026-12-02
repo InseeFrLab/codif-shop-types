@@ -53,7 +53,7 @@ uv run run.py liste_magasins_a_coder.csv --delimiter '\t' --encoding latin-1 --c
 | `--delimiter`, `--encoding` | Séparateur (défaut `;`, `'\t'` pour une tabulation) et encodage (défaut utf-8) d'un CSV |
 | `--col-label`, `--col-city` | Colonnes du libellé et de la commune, par nom ou position (défaut : 1re et 2e ; `MAG_DEP` et `COM_DEP` pour un Parquet) |
 | `--nomenclature` | Nomenclature (défaut : `nmcl_magasins_exemples.csv` du S3, avec exemples annotés) |
-| `--tiers A B` | Tiers de règles regex utilisés (défaut : les deux ; `A` = règles déduites de la liste annotée seulement) |
+| `--tiers A B` | *Tiers* (catégories, selon leur origine) de règles regex utilisés : `A` = déduites de la liste annotée, `B` = extensions par analogie, à relire (défaut : les deux) |
 | `--no-llm` | Regex seulement ; le reste reste en `pending` |
 | `--dry-run` | N'appelle rien, n'écrit rien |
 | `--limit N` | Au plus N appels LLM (couples libellé/commune distincts) |
