@@ -230,10 +230,13 @@ la boucle d'appels :
 4. Au bout de `MAX_ITERATIONS = 5` tours, un dernier appel avec `tool_choice="none"` l'oblige à
    répondre avec ce qu'il a déjà trouvé.
 
-**Recherche imposée.** Le premier appel utilise `tool_choice="required"`. Si le serveur renvoie une
-erreur 400, on désigne l'outil par son nom (`{"type": "function", "function": {"name": "web_search"}}`).
-La forme acceptée est mémorisée (`_forced_choice`) pour les appels suivants. Si les deux formes sont
-refusées, la ligne passe en `error` avec un message qui suggère `--no-force-search`.
+**Recherche imposée.** Par défaut (`--force-search`), le modèle doit faire au moins une recherche
+avant de répondre. Une consigne dans le prompt ne suffit pas : le modèle peut l'ignorer. On l'impose
+donc dans la requête elle-même : le premier appel à llm.lab porte le paramètre
+`tool_choice="required"`, qui veut dire « tu dois utiliser un outil ». Le modèle ne peut alors pas
+répondre directement ; il doit d'abord demander une recherche. Les appels suivants laissent le modèle
+libre de chercher encore ou de répondre. Avec `--no-force-search`, ce paramètre n'est pas envoyé et
+la recherche est laissée au choix du modèle dès le premier appel.
 
 Le prompt s'adapte au mode : la variable `$consignes_recherche` reçoit soit « fais toujours au moins
 une recherche », soit « cherche si tu ne connais pas l'enseigne ».
