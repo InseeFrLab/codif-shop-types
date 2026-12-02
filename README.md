@@ -62,7 +62,7 @@ uv run run.py liste_magasins_a_coder.csv --delimiter '\t' --encoding latin-1 --c
 | `--force-search` / `--no-force-search` | Au moins une recherche web par libellé (**défaut**), ou décision laissée au modèle |
 | `--no-websearch` | Le modèle répond sans outil de recherche (aucun crédit Serper consommé) |
 | `--no-cache` | Ni lecture ni écriture du cache LLM ; à utiliser après tout changement de prompt ou de modèle |
-| `--trace` | Ajoute la colonne `trace_json` (détail des recherches) |
+| `--trace` | Ajoute la colonne `trace_json` : pour chaque recherche, la requête et les résultats lus par le modèle (titre, adresse, extrait) |
 
 Sans `--no-cache`, une relance reprend là où le run s'est arrêté. Pour relire les résultats, commencer
 par `llm_confidence = basse`, `code = 99` et `coherence_codes` non vide. Les colonnes de sortie sont

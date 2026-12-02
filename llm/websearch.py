@@ -94,8 +94,9 @@ def web_search(
 
       - texte   : les résultats sous forme de texte compact, envoyé au modèle ;
       - détails : un dictionnaire décrivant la recherche (requête, moteurs qui ont
-                  répondu, moteurs en échec, résultats retenus avec leur URL), pour
-                  garder une trace de ce qui a été fait. Le modèle ne le voit pas.
+                  répondu, moteurs en échec, résultats retenus avec leur titre, URL
+                  et extrait), pour garder une trace de ce qui a été fait. Le modèle
+                  ne voit pas ce dictionnaire (il ne reçoit que le texte).
 
     `provider` : "searxng" ou "serper" (sinon SEARCH_PROVIDER, sinon "searxng").
     """
@@ -122,7 +123,7 @@ def web_search(
     if "credits" in found:  # fournisseurs payants : crédits consommés
         details["credits"] = found["credits"]
     details["resultats"] = [
-        {"titre": res["titre"], "url": res["url"], "moteurs": res["moteurs"]}
+        {"titre": res["titre"], "url": res["url"], "extrait": res["extrait"], "moteurs": res["moteurs"]}
         for res in results
     ]
 

@@ -101,7 +101,7 @@ entrée (CSV ou Parquet : libellé, commune)
 | `llm_tokens` | Tokens consommés |
 | `error` | Message d'erreur si le LLM a échoué |
 | `coherence_codes` | Codes divergents du groupe de libellés équivalents (ex. `129,323`), vide si cohérent |
-| `trace_json` | Avec `--trace` seulement : détail complet des recherches (moteurs, résultats, URL) |
+| `trace_json` | Avec `--trace` seulement : détail complet des recherches (requête, moteurs, et pour chaque résultat le titre, l'adresse et l'extrait lus par le modèle ; extraits absents avant le 02/12/2026) |
 
 Dans un Parquet, `llm_websearch` est un booléen, `llm_search_count` et `llm_tokens` sont des
 entiers, et les cases vides valent `null`.

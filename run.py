@@ -28,7 +28,8 @@ COLONNES AJOUTÉES
     error                    message d'erreur si le LLM a échoué
     coherence_codes          codes divergents du groupe de libellés équivalents (ex. 129,323), vide si
                              cohérent (voir common/coherence.py) : lignes à relire
-    trace_json               (option --trace) détail complet des recherches web
+    trace_json               (option --trace) détail complet des recherches web (requête,
+                             moteurs, résultats avec titre, URL et extrait)
 
 UTILISATION
     uv run run.py data/shops.csv                       # écrit data/shops_coded.csv
