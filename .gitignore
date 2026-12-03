@@ -14,5 +14,7 @@ venv/
 
 # Résultats du codage (données d enquête)
 data/sorties/
-*_coded.csv
-*.cache.jsonl
+*_coded.parquet
+data/cache/
+data/runs/
+
