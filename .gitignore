@@ -18,3 +18,6 @@ data/sorties/
 data/cache/
 data/runs/
 
+# Rendu Quarto de la méthodologie (publié par .github/workflows/docs.yml)
+docs/_site/
+docs/.quarto/

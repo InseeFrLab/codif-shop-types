@@ -1,0 +1,22 @@
+# Projet Quarto de la méthodologie : `quarto render docs` -> docs/_site/index.html (publié sur
+# GitHub Pages par .github/workflows/docs.yml à chaque push sur main ; `quarto preview docs` en local).
+project:
+  type: default
+  output-dir: _site
+  render:
+    - methodologie.qmd   # seul document du site (les .py du dossier ne sont pas rendus)
+
+lang: fr
+
+format:
+  html:
+    toc: true
+    toc-location: left
+    toc-depth: 3
+    number-sections: true
+    lightbox: true
+    code-copy: true
+    theme: cosmo
+
+crossref:
+  sec-prefix: "§"
