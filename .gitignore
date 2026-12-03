@@ -14,5 +14,10 @@ venv/
 
 # Résultats du codage (données d enquête)
 data/sorties/
-*_coded.csv
-*.cache.jsonl
+*_coded.parquet
+data/cache/
+data/runs/
+
+# Rendu Quarto de la méthodologie (publié par .github/workflows/docs.yml)
+docs/_site/
+docs/.quarto/

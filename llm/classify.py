@@ -75,7 +75,7 @@ def main() -> int:
     prompt = build_prompt(args.libelle, args.city, nomenclature, load_examples(args.nomenclature), args.force_search)
     try:
         answer, searches = run_agent([{"role": "user", "content": prompt}], provider, force_search=args.force_search)
-    except RuntimeError as e:  # serveur qui refuse d'imposer la recherche
+    except RuntimeError as e:  # ex. clé llm.lab absente du .env
         print(f"Erreur : {e}", file=sys.stderr)
         return 1
 

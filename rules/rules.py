@@ -12,11 +12,11 @@ PRINCIPE
     règle ne les produit.
 
 NIVEAUX (le niveau le plus bas qui matche l'emporte)
-    0 : composés prioritaires (ex. "STATION LAVAGE" -> 641 même s'il contient "STATION",
-        "RESTAURANT SCOLAIRE" -> 421 même s'il contient "RESTAURANT", "DRIVE" -> 312).
-    1 : marques et mots spécifiques.
-    2 : mots génériques faibles ("RESTAURANT", "BAR", "TABAC"...) : ils ne comptent que
-        si aucune règle de niveau 0 ou 1 ne matche.
+    0 : composés prioritaires (ex. "STATION CARREFOUR" -> 235 alors que "CARREFOUR" -> 111,
+        "FNAC COM" -> 313 alors que "FNAC" -> 221, "RESTAURANT SCOLAIRE" -> 421 et non 411).
+    1 : marques et mots spécifiques ("DECATHLON" -> 221, "PIZZERIA" -> 411, "RESTAURANT" -> 411).
+    2 : mots génériques faibles ("HOTEL", "CHAUSSURES", "ASSOCIATION"...) : ils ne comptent que
+        si aucune règle de niveau 0 ou 1 ne matche ("CHAUSSURES DECATHLON" -> 221, pas 233).
 
 ANTI-EXTRAPOLATION
     Si, au niveau gagnant, les règles donnent des codes différents, le libellé est
@@ -484,13 +484,11 @@ add("659", W("ASSOCIATION"), NIVEAU_FAIBLE, "B", ref="ext. (Association : mot se
 
 
 # --------------------------------------------------------------------------------------
-# Hors champ : libellés qui ne sont pas une enseigne (pas de recherche web utile)
+# 99 Commerce sans précision : libellés qui ne désignent pas un lieu d'achat (pas de recherche web utile)
 # --------------------------------------------------------------------------------------
-# Règles EXACTES uniquement (le libellé entier) : "A DOMICILE" est hors champ, mais "COIFFEUR A DOMICILE"
-# reste codé 623. Ces règles ne viennent pas de la liste annotée : elles écartent ce qui n'est pas un point de vente.
-CODE_HORS_CHAMP = "00"
-HORS_CHAMP_LABEL = "Hors champ (pas une enseigne)"  # type de magasin affiché pour le code 00
-add(CODE_HORS_CHAMP, X(
+# Règles EXACTES uniquement (le libellé entier) : "A DOMICILE" est codé 99, mais "COIFFEUR A DOMICILE"
+# reste codé 623. Ces règles ne viennent pas de la liste annotée : elles codent 99 ce qui n'est pas un point de vente.
+add("99", X(
     # illisible / vide / sans information
     "", "ILLISIBLE", "PAS DE TICKET", "SANS TICKET", "DUPLICATA", "ENSEIGNE", "L S", "LS", "AUTRE", "DIVERS",
     # modes de paiement et opérations bancaires
@@ -503,7 +501,7 @@ add(CODE_HORS_CHAMP, X(
     "BOUTIQUE", "MAGASIN", "PETIT MAGASIN", r"PETITE? BOUTIQUE", "MAGASIN SPECIALISE", "SITE SPECIALISE", "COMMERCE DE PROXIMITE", "COMMERCE PROXIMITE",
     "COMMERCE DE QUARTIER", "PETIT COMMERCE", r"BOUTIQUE (?:DU )?QUARTIER", "BOUTIQUE INDEPENDANTE", "COMMERCANT", "MAGASIN COMMERCANT",
     "VENDEUR", "VENDEUSE", "INDEPENDANT", "ENTREPRISE", r"CENTRE COMMERCIALE?",
-), 0, ref="hors champ : libellé qui n'est pas une enseigne (décision utilisateur)")
+), 0, ref="libellé qui n'est pas une enseigne -> 99 (décision utilisateur)")
 
 # --------------------------------------------------------------------------------------
 # Compléments issus de la relecture des non codés les plus fréquents
@@ -557,7 +555,7 @@ add("659", X("ROTARY"), 1, "B", ref="ext. (association)")
 
 
 # --- Libellés fréquents confirmés avec l'utilisateur
-add(CODE_HORS_CHAMP, X("SEPA", "SEPA FAST", "SEPAFAST"), 0, ref="hors champ : virement SEPA, pas une enseigne (décision utilisateur)")
+add("99", X("SEPA", "SEPA FAST", "SEPAFAST"), 0, ref="virement SEPA, pas une enseigne -> 99 (décision utilisateur)")
 add("314", W("TOO GOOD TO GO"), 1, "B", ref="ext. (application de vente en ligne spécialisée ; analogie Bofrost, Valrhona)")
 add("322", W(r"MARCHE (?:AUX?|DE|DES|DU) LEGUMES?"), 1, "B", ref="ext. (analogie Marché primeur(s))")
 add("651", W(r"MARTINIQUE TRANSPORTS?"), 1, "B", ref="ext. (autorité de transport en commun ; analogie Ratp, Transport en commun)")
@@ -589,7 +587,7 @@ add("311", W("VEEPEE", r"SHOWROOM ?PRIVE"), 1, "B", ref="ext. (Veepee = Vente Pr
 add("314", W("ZALANDO"), 1, "B", ref="ext. (e-commerce spécialisé mode ; analogie La Redoute)")
 add("315", W("EBAY"), 1, "B", ref="ext. (analogie Le Bon Coin)")
 add("323", W("AMAP"), 1, "B", ref="ext. (paniers de producteurs ; analogie Producteur, Vente directe)")
-add(CODE_HORS_CHAMP, X("PAYPAL", "FACEBOOK PAYPAL", "SCA PAYPAL"), 0, ref="hors champ : moyen de paiement (décision utilisateur)")
+add("99", X("PAYPAL", "FACEBOOK PAYPAL", "SCA PAYPAL"), 0, ref="moyen de paiement, pas une enseigne -> 99 (décision utilisateur)")
 add("319", W("NETFLIX", "SPOTIFY", "DEEZER", r"PLAYSTATION(?: STORE| NETWORK)?"), 1, "B", ref="ext. (abonnements numériques : autre type de site)")
 add("652", W("DGFIP", "CPAM", "GAZ DE BORDEAUX", "ANTARGAZ", "OHM ENERGIE"), 1, "B", ref="ext. (analogie Impôts, Administration, Edf, Engie, Gdf)")
 add("652", X("CAF"), 1, "B", ref="ext. (analogie Administration)")
@@ -619,8 +617,8 @@ def coder(libelle: str, tiers: tuple[str, ...] = ("A", "B")) -> dict:
     """Code un libellé.
 
     Renvoie {"code", "statut", "regles", "tier", "codes_candidats"} avec statut :
-      - "code"   : une règle (ou plusieurs, toutes du même code) au niveau gagnant ;
-      - "hors_champ" : le libellé n'est pas une enseigne (code CODE_HORS_CHAMP = "00") -> à écarter, pas au LLM ;
+      - "code"   : une règle (ou plusieurs, toutes du même code) au niveau gagnant
+                   (dont 99 pour les libellés qui ne sont pas une enseigne : A DOMICILE, VIREMENT...) ;
       - "ambigu" : plusieurs codes différents au niveau gagnant -> NON codé ;
       - "aucune" : aucune règle ne matche.
     """
@@ -635,5 +633,4 @@ def coder(libelle: str, tiers: tuple[str, ...] = ("A", "B")) -> dict:
         return {"code": None, "statut": "ambigu", "regles": [r.id for r in gagnantes], "tier": None, "codes_candidats": codes}
     # tier "A" si au moins une règle A confirme le code, sinon "B"
     tier = "A" if any(r.tier == "A" for r in gagnantes) else "B"
-    statut = "hors_champ" if codes[0] == CODE_HORS_CHAMP else "code"
-    return {"code": codes[0], "statut": statut, "regles": [r.id for r in gagnantes], "tier": tier, "codes_candidats": codes}
+    return {"code": codes[0], "statut": "code", "regles": [r.id for r in gagnantes], "tier": tier, "codes_candidats": codes}

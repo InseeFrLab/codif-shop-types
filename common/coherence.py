@@ -11,7 +11,7 @@ n'entre pas dans la clé), à vérifier dans les deux cas.
 
 run.py l'applique à la fin de chaque run (colonne coherence_codes). Sur un fichier déjà codé :
 
-    uv run -m common.coherence <fichier_coded.parquet|csv> [--col-label MAG_DEP] [--col-code code]
+    uv run -m common.coherence <fichier_coded.parquet> [--col-label MAG_DEP] [--col-code code]
 """
 
 import argparse
@@ -67,8 +67,8 @@ def resume(div: dict[str, dict], limite: int = 20) -> list[str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Signale les libellés équivalents qui ont reçu des codes différents.")
-    ap.add_argument("fichier", help="fichier codé par run.py : Parquet ou CSV, s3:// ou local")
-    ap.add_argument("--col-label", default="MAG_DEP", help="colonne du libellé (défaut MAG_DEP ; libelle pour un CSV)")
+    ap.add_argument("fichier", help="Parquet codé par run.py, s3:// ou local")
+    ap.add_argument("--col-label", default="MAG_DEP", help="colonne du libellé (défaut MAG_DEP)")
     ap.add_argument("--col-code", default="code", help="colonne du code (défaut code)")
     ap.add_argument("--limite", type=int, default=50, help="nombre maximal de groupes affichés (défaut 50)")
     args = ap.parse_args()

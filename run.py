@@ -1,23 +1,27 @@
 """
-run.py : point d'entrée. Code les enseignes d'un fichier CSV dans la nomenclature de magasins.
+run.py : point d'entrée. Code les enseignes d'un fichier Parquet dans la nomenclature de magasins.
 
 PRINCIPE
     Pour chaque ligne (libellé d'enseigne + commune) :
       1. les règles regex (rules.py) essaient de coder le libellé :
-           - "code"       : le code est posé par la regex ;
-           - "hors_champ" : le libellé n'est pas une enseigne -> code "00", sans LLM ;
+           - "code"       : le code est posé par la regex, sans LLM (y compris 99 quand le
+                            libellé n'est pas une enseigne : A DOMICILE, VIREMENT...) ;
            - "ambigu"     : des règles se contredisent  } -> envoyés au LLM
            - "aucune"     : aucune règle ne matche      }    (classification.py, avec recherche web)
-      2. le LLM classe les couples (libellé, commune) restants. Chaque résultat est
-         écrit dans un cache : relancer la commande reprend où elle s'est arrêtée
-         (CSV : <sortie>.cache.jsonl ; Parquet : data/cache/<nom>_coded.cache.jsonl ;
-         --no-cache : pas de cache). La nomenclature est lue sur le S3, une fois par run.
-    Le fichier de sortie reprend toutes les colonnes d'entrée, plus les colonnes ci-dessous.
+      2. le LLM classe les couples (libellé, commune) restants. Chaque résultat est écrit dans un
+         cache local (data/cache/<run_id>.jsonl), et tous les 100 résultats dans un checkpoint
+         Parquet du dossier du run (voir common/run_cache.py). La nomenclature est lue sur le S3,
+         une fois par run.
+    Chaque run a un identifiant (run_JJMMAAAA_HHMM_SS_xxxx) et un dossier <runs-dir>/<run_id>/ :
+    run.json (paramètres), cache/ (checkpoints) et <nom>_coded.parquet (sortie). Le Parquet de
+    sortie reprend toutes les colonnes d'entrée (avec leur type), plus les colonnes ci-dessous.
+    Un run complet (aucune ligne en attente ni en erreur) supprime son cache, qui fait alors doublon
+    avec la sortie. Sinon, le cache est gardé et le run se reprend avec --resume <run_id>.
 
 COLONNES AJOUTÉES
-    code, store_type         code de la nomenclature et son libellé ("00" = hors champ)
+    code, store_type         code de la nomenclature et son libellé
     method                   qui a posé le code : regex | llm | error (échec du LLM) | pending (pas traité)
-    regex_status             résultat de la passe regex : code | hors_champ | ambigu | aucune
+    regex_status             résultat de la passe regex : code | ambigu | aucune
     regex_rules, regex_tier  règles gagnantes (ex. 412-03A) et leur tier (A = déduit de la liste annotée,
                              B = extension à relire)
     regex_candidate_codes    codes en conflit pour un libellé ambigu (ex. 411,413)
@@ -28,21 +32,17 @@ COLONNES AJOUTÉES
     error                    message d'erreur si le LLM a échoué
     coherence_codes          codes divergents du groupe de libellés équivalents (ex. 129,323), vide si
                              cohérent (voir common/coherence.py) : lignes à relire
-    trace_json               (option --trace) détail complet des recherches web
+    trace_json               détail complet des recherches web (requête, moteurs, résultats avec
+                             titre, URL et extrait)
 
 UTILISATION
-    uv run run.py data/shops.csv                       # écrit data/shops_coded.csv
-    uv run run.py data/shops.csv --dry-run             # compte les appels LLM, sans en faire
-    uv run run.py data/shops.csv --no-llm              # regex seulement
-    uv run run.py data/shops.csv --limit 5             # au plus 5 appels LLM (pour un essai)
-    uv run run.py data/shops.csv --workers 8 --search-provider serper
-    Parquet sur le S3 (colonnes MAG_DEP / COM_DEP par défaut) -> Parquet dans
-    <S3>/runs/run_JJMMAAAA_HHMM_SS/<nom>_coded.parquet :
-    uv run run.py s3://projet-budget-famille/data/shop-types-classification/samples/<échantillon>.parquet
-    uv run run.py s3://.../<échantillon>.parquet --no-cache   # phase d'évaluation : sans cache LLM
-    Fichier de la BDF (TSV, latin-1) :
-    uv run run.py liste_magasins_a_coder.csv --delimiter '\\t' --encoding latin-1 \\
-        --col-label 1 --col-city 2      # (l'en-tête de ce fichier est décalé : colonne 0 = numéro de ligne)
+    Entrée : un Parquet, s3:// ou local, avec une colonne libellé (MAG_DEP par défaut) et une
+    colonne commune (COM_DEP par défaut). Dossier des runs par défaut : <S3>/runs.
+    S3=s3://projet-budget-famille/data/shop-types-classification
+    uv run run.py $S3/samples/<échantillon>.parquet --dry-run    # compte les appels LLM, sans en faire
+    uv run run.py $S3/samples/<échantillon>.parquet              # nouveau run -> $S3/runs/<run_id>/
+    uv run run.py --resume <run_id>                               # reprend un run interrompu
+    uv run run.py data/shops.parquet --limit 5 --runs-dir data/runs   # essai local, au plus 5 appels LLM
 
 PRÉREQUIS pour les appels LLM : .env rempli (LLM_LAB_*), et fournisseur de recherche disponible
     (SearXNG lancé via ./common/setup_searxng.sh, ou SERPER_API_KEY renseignée).
@@ -50,19 +50,20 @@ PRÉREQUIS pour les appels LLM : .env rempli (LLM_LAB_*), et fournisseur de rech
 
 import argparse
 import collections
-import csv
 import json
 import os
 import sys
 import tempfile
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from datetime import datetime
 from pathlib import Path
+
+import duckdb
 
 import rules
 from common.coherence import colonne_coherence, groupes_divergents, resume
 from common.paths import DATA_DIR
+from common.run_cache import RunCache, delete_cache, has_cache, is_s3, load_cache, new_run_id, read_run_info, write_run_info
 from common.s3 import S3_DIR, connect
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
 from llm.classification import DEFAULT_NOMENCLATURE, classify_with_llm, load_examples, load_nomenclature
@@ -71,45 +72,30 @@ ADDED_COLUMNS = [
     "code", "store_type", "method",
     "regex_status", "regex_rules", "regex_tier", "regex_candidate_codes",
     "llm_model", "llm_search_provider", "llm_websearch", "llm_search_count", "llm_queries",
-    "llm_justification", "llm_confidence", "llm_tokens", "error", "coherence_codes",
+    "llm_justification", "llm_confidence", "llm_tokens", "error", "coherence_codes", "trace_json",
 ]
+# Options fixées à la création du run (enregistrées dans run.json, interdites avec --resume).
+RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DEFAULT_NOMENCLATURE,
+               "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False}
 
 
 # --------------------------------------------------------------------------------------
 # Lecture du fichier d'entrée
 # --------------------------------------------------------------------------------------
-def read_input(path: Path, delimiter: str, encoding: str, col_label: str | None, col_city: str | None):
-    """Renvoie (en-tête, lignes, index du libellé, index de la commune ou None)."""
-    with open(path, encoding=encoding, newline="") as f:
-        rows = [r for r in csv.reader(f, delimiter=delimiter) if r]
+def read_parquet_input(con, path: str, col_label: str, col_city: str) -> tuple[list[str], list[str]]:
+    """Lit un Parquet (s3:// ou local). Renvoie (libellés, communes), en texte, dans l'ordre du fichier."""
+    columns = [d[0] for d in con.execute("SELECT * FROM read_parquet(?) LIMIT 0", [path]).description]
+    for col in (col_label, col_city):
+        if col not in columns:
+            raise SystemExit(f"Colonne {col!r} introuvable dans {path} (colonnes : {columns})")
+    rows = con.execute(
+        f'SELECT CAST("{col_label}" AS VARCHAR), CAST("{col_city}" AS VARCHAR) '
+        "FROM read_parquet(?, file_row_number = true) ORDER BY file_row_number",
+        [path],
+    ).fetchall()
     if not rows:
         raise SystemExit(f"Fichier vide : {path}")
-    header, body = rows[0], rows[1:]
-    width = max(len(header), *(len(r) for r in body)) if body else len(header)
-    header = header + [""] * (width - len(header))
-    body = [r + [""] * (width - len(r)) for r in body]  # lignes plus courtes que l'en-tête
-    return header, body, column_index(header, width, col_label, 0), column_index(header, width, col_city, 1)
-
-
-def column_index(header: list[str], width: int, spec: str | None, default: int | None = None) -> int | None:
-    """`spec` = nom de colonne, ou position (0 = première) quand l'en-tête est inutilisable."""
-    if spec is None:
-        return default if default is not None and default < width else None
-    if spec in header:
-        return header.index(spec)
-    if spec.isdigit() and int(spec) < width:
-        return int(spec)
-    raise SystemExit(f"Colonne {spec!r} introuvable (en-tête : {header})")
-
-
-def read_parquet_input(con, path: str):
-    """Lit un Parquet (s3:// ou local). Renvoie (en-tête, lignes en texte), dans l'ordre du fichier."""
-    con.execute("SELECT * EXCLUDE file_row_number FROM read_parquet(?, file_row_number = true) ORDER BY file_row_number", [path])
-    header = [d[0] for d in con.description]
-    body = [["" if v is None else str(v) for v in row] for row in con.fetchall()]
-    if not body:
-        raise SystemExit(f"Fichier vide : {path}")
-    return header, body
+    return [(label or "").strip() for label, _ in rows], [(city or "").strip() for _, city in rows]
 
 
 def write_parquet_output(con, input_path: str, output: str, added_rows: list[dict]) -> None:
@@ -147,22 +133,6 @@ def write_parquet_output(con, input_path: str, output: str, added_rows: list[dic
 
 
 # --------------------------------------------------------------------------------------
-# Cache des résultats LLM (reprise après interruption)
-# --------------------------------------------------------------------------------------
-def load_cache(path: Path) -> dict[tuple[str, str], dict]:
-    """Relit les résultats LLM déjà obtenus. Les échecs ne sont pas gardés : ils sont retentés."""
-    cache: dict[tuple[str, str], dict] = {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            entry = json.loads(line)
-            if not entry["result"].get("error"):
-                cache[tuple(entry["key"])] = entry["result"]
-    return cache
-
-
-# --------------------------------------------------------------------------------------
 # Passe LLM
 # --------------------------------------------------------------------------------------
 def log(msg: str) -> None:
@@ -179,12 +149,12 @@ def duration(seconds: float) -> str:
     return f"{seconds // 3600} h {seconds % 3600 // 60:02d}"
 
 
-def run_llm_pass(keys, cache_path, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True) -> dict[tuple[str, str], dict]:
+def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True) -> dict[tuple[str, str], dict]:
     """Classe les couples (libellé, commune) avec le LLM. Renvoie {clé: résultat} (échecs inclus).
 
+    Chaque succès est confié à run_cache (JSONL local, et checkpoint Parquet tous les 100).
     Affichage en direct : une ligne par résultat, et une ligne de suivi au moins toutes les
     HEARTBEAT secondes (avancement, appels en cours, estimation de la fin).
-    cache_path = None : rien n'est écrit dans le cache (option --no-cache).
     """
     HEARTBEAT = 30
 
@@ -201,35 +171,32 @@ def run_llm_pass(keys, cache_path, nomenclature, provider, workers, websearch=Tr
     futures = {executor.submit(timed_call, label, city): (label, city) for label, city in keys}
     pending = set(futures)
     try:
-        with open(cache_path or os.devnull, "a", encoding="utf-8") as cache_file:
-            while pending:
-                finished, pending = wait(pending, timeout=HEARTBEAT, return_when=FIRST_COMPLETED)
-                for future in finished:
-                    key = futures[future]
-                    result, seconds = future.result()  # classify_with_llm ne lève pas d'exception
-                    result["provider"] = provider if websearch else "none"
-                    results[key] = result
-                    if result["error"]:
-                        n_errors += 1
-                    else:
-                        cache_file.write(json.dumps({"key": list(key), "result": result}, ensure_ascii=False) + "\n")
-                        cache_file.flush()
-                    status = (f"{result['code']} ({result.get('confidence') or '?'})" if result["code"]
-                              else f"ERREUR ({result['error']})")
-                    web = f"{len(result['searches'])} recherche(s)" if result["searches"] else "sans recherche"
-                    log(f"[LLM {len(results)}/{len(keys)}] {key[0]!r} ({key[1]!r}) -> {status} ; {web} ; {duration(seconds)}")
-                now = time.monotonic()
-                if pending and now - last_log >= HEARTBEAT:
-                    elapsed = now - t0
-                    eta = f", fin estimée dans ~{duration(elapsed / len(results) * len(pending))}" if results else ""
-                    log(f"  … {len(results)}/{len(keys)} terminés, {min(len(pending), workers)} en cours, "
-                        f"{n_errors} erreur(s), {duration(elapsed)} écoulées{eta}")
-                    last_log = now
+        while pending:
+            finished, pending = wait(pending, timeout=HEARTBEAT, return_when=FIRST_COMPLETED)
+            for future in finished:
+                key = futures[future]
+                result, seconds = future.result()  # classify_with_llm ne lève pas d'exception
+                result["provider"] = provider if websearch else "none"
+                results[key] = result
+                if result["error"]:
+                    n_errors += 1
+                else:
+                    run_cache.add(key, result)
+                status = (f"{result['code']} ({result.get('confidence') or '?'})" if result["code"]
+                          else f"ERREUR ({result['error']})")
+                web = f"{len(result['searches'])} recherche(s)" if result["searches"] else "sans recherche"
+                log(f"[LLM {len(results)}/{len(keys)}] {key[0]!r} ({key[1]!r}) -> {status} ; {web} ; {duration(seconds)}")
+            now = time.monotonic()
+            if pending and now - last_log >= HEARTBEAT:
+                elapsed = now - t0
+                eta = f", fin estimée dans ~{duration(elapsed / len(results) * len(pending))}" if results else ""
+                log(f"  … {len(results)}/{len(keys)} terminés, {min(len(pending), workers)} en cours, "
+                    f"{n_errors} erreur(s), {duration(elapsed)} écoulées{eta}")
+                last_log = now
     except KeyboardInterrupt:
         log("\nInterruption : les résultats déjà obtenus sont conservés (reprise possible).")
+    finally:  # sur toute erreur, aucun appel encore en file ne part en arrière-plan
         executor.shutdown(wait=False, cancel_futures=True)
-    else:
-        executor.shutdown()
     log(f"  passe LLM terminée : {len(results)} résultats, {n_errors} erreur(s), {duration(time.monotonic() - t0)}")
     return results
 
@@ -237,19 +204,19 @@ def run_llm_pass(keys, cache_path, nomenclature, provider, workers, websearch=Tr
 # --------------------------------------------------------------------------------------
 # Construction des lignes de sortie
 # --------------------------------------------------------------------------------------
-def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, str], trace: bool) -> dict:
+def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, str]) -> dict:
     """Valeurs des colonnes ajoutées pour une ligne."""
-    values = dict.fromkeys(ADDED_COLUMNS + ["trace_json"], "")
+    values = dict.fromkeys(ADDED_COLUMNS, "")
     values["regex_status"] = regex["statut"]
     values["regex_rules"] = ",".join(regex["regles"])
     values["regex_tier"] = regex["tier"] or ""
     if regex["statut"] == "ambigu":
         values["regex_candidate_codes"] = ",".join(regex["codes_candidats"])
 
-    if regex["statut"] in ("code", "hors_champ"):  # code posé par la regex
+    if regex["statut"] == "code":  # code posé par la regex
         values["method"] = "regex"
         values["code"] = regex["code"]
-        values["store_type"] = rules.HORS_CHAMP_LABEL if regex["statut"] == "hors_champ" else nomenclature.get(regex["code"], "")
+        values["store_type"] = nomenclature.get(regex["code"], "")
         return values
 
     if llm is None:  # pas (encore) traité par le LLM
@@ -264,8 +231,7 @@ def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, s
     values["llm_justification"] = llm["justification"]
     values["llm_confidence"] = llm.get("confidence", "")  # absent des anciennes entrées du cache
     values["llm_tokens"] = llm["tokens"]
-    if trace:
-        values["trace_json"] = json.dumps(llm["searches"], ensure_ascii=False)
+    values["trace_json"] = json.dumps(llm["searches"], ensure_ascii=False)
     if llm["error"]:
         values["method"] = "error"
         values["error"] = llm["error"]
@@ -277,56 +243,70 @@ def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, s
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Code les enseignes d'un fichier CSV : regex d'abord, LLM + recherche web ensuite.")
-    ap.add_argument("input", help="fichier CSV local, ou Parquet (s3:// ou local) : libellé de l'enseigne et commune")
-    ap.add_argument("-o", "--output", help="fichier de sortie (défaut : <entrée>_coded.csv pour un CSV ; "
-                    "pour un Parquet, <S3>/runs/run_JJMMAAAA_HHMM_SS/<nom>_coded.parquet)")
-    ap.add_argument("--delimiter", default=";", help="séparateur du fichier d'entrée et de sortie (défaut ';' ; '\\t' pour une tabulation)")
-    ap.add_argument("--encoding", default="utf-8", help="encodage du fichier d'entrée (défaut utf-8 ; la sortie est en utf-8)")
-    ap.add_argument("--col-label", help="colonne du libellé : nom, ou position à partir de 0 (défaut : 1re colonne ; MAG_DEP pour un Parquet)")
-    ap.add_argument("--col-city", help="colonne de la commune : nom, ou position à partir de 0 (défaut : 2e colonne ; COM_DEP pour un Parquet)")
-    ap.add_argument("--nomenclature", default=DEFAULT_NOMENCLATURE, help="nomenclature, s3:// ou locale (défaut : nmcl_magasins_exemples.csv du S3, avec exemples annotés)")
-    ap.add_argument("--tiers", nargs="+", default=["A", "B"], choices=["A", "B"], help="tiers de règles regex utilisés (défaut : A B)")
+    ap = argparse.ArgumentParser(description="Code les enseignes d'un fichier Parquet : regex d'abord, LLM + recherche web ensuite.")
+    ap.add_argument("input", nargs="?", help="fichier Parquet, s3:// ou local : libellé de l'enseigne et commune (absent avec --resume)")
+    ap.add_argument("--resume", metavar="RUN_ID", help="reprend un run interrompu : entrée et options sont relues dans son run.json")
+    ap.add_argument("--runs-dir", default=f"{S3_DIR}/runs", help="dossier des runs, s3:// ou local (défaut : runs/ du S3)")
+    # Options du run (défaut None ici pour repérer celles données à tort avec --resume ; vraies valeurs : RUN_OPTIONS)
+    ap.add_argument("--col-label", help="colonne du libellé (défaut MAG_DEP)")
+    ap.add_argument("--col-city", help="colonne de la commune (défaut COM_DEP)")
+    ap.add_argument("--nomenclature", help="nomenclature, s3:// ou locale (défaut : nmcl_magasins_exemples.csv du S3, avec exemples annotés)")
+    ap.add_argument("--tiers", nargs="+", choices=["A", "B"], help="tiers de règles regex utilisés (défaut : A B)")
+    ap.add_argument("--search-provider", choices=list(PROVIDERS), help="fournisseur de recherche web (défaut : SEARCH_PROVIDER du .env, sinon searxng)")
+    ap.add_argument("--force-search", action=argparse.BooleanOptionalAction,
+                    help="impose au moins une recherche web par libellé envoyé au LLM (défaut) ; "
+                         "--no-force-search laisse le modèle décider s'il cherche")
+    ap.add_argument("--no-websearch", action="store_true", default=None, help="le modèle répond sans l'outil de recherche web (aucun appel SearXNG/Serper)")
+    # Options d'exécution (permises aussi avec --resume)
     ap.add_argument("--no-llm", action="store_true", help="regex seulement : les lignes non codées restent en 'pending'")
     ap.add_argument("--dry-run", action="store_true", help="affiche les comptes et le nombre d'appels LLM prévus, sans rien appeler ni écrire")
     ap.add_argument("--limit", type=int, help="nombre maximal d'appels LLM (couples libellé/commune distincts) ; le reste reste en 'pending'")
     ap.add_argument("--workers", type=int, default=4, help="appels LLM en parallèle (défaut 4)")
-    ap.add_argument("--search-provider", choices=list(PROVIDERS), help="fournisseur de recherche web (défaut : SEARCH_PROVIDER du .env, sinon searxng)")
-    ap.add_argument("--trace", action="store_true", help="ajoute la colonne trace_json (détail des recherches web)")
-    ap.add_argument("--force-search", action=argparse.BooleanOptionalAction, default=True,
-                    help="impose au moins une recherche web par libellé envoyé au LLM (défaut) ; "
-                         "--no-force-search laisse le modèle décider s'il cherche")
-    ap.add_argument("--no-websearch", action="store_true", help="le modèle répond sans l'outil de recherche web (aucun appel SearXNG/Serper)")
-    ap.add_argument("--no-cache", action="store_true", help="ni lecture ni écriture du cache LLM : tout est reclassé (phase d'évaluation)")
     args = ap.parse_args()
 
-    delimiter = "\t" if args.delimiter == "\\t" else args.delimiter
-    tiers = tuple(args.tiers)
-    nomenclature = load_nomenclature(args.nomenclature)  # chargée une fois, injectée dans chaque prompt
-    exemples = load_examples(args.nomenclature)  # {} si la nomenclature n'a pas de colonne exemples
-
-    parquet = args.input.endswith(".parquet")
-    if parquet:
-        # Sortie dans un dossier de run horodaté ; cache local lié au fichier d'entrée.
-        stem = Path(args.input).name.removesuffix(".parquet")
-        output = args.output or f"{S3_DIR}/runs/run_{datetime.now():%d%m%Y_%H%M_%S}/{stem}_coded.parquet"
-        cache_path = DATA_DIR / "cache" / f"{stem}_coded.cache.jsonl"
-        con = connect()
-        header, body = read_parquet_input(con, args.input)
-        i_label, i_city = (column_index(header, len(header), spec) for spec in (args.col_label or "MAG_DEP", args.col_city or "COM_DEP"))
+    # 0. Run : nouveau, ou reprise d'un run existant
+    if (args.input is None) == (args.resume is None):
+        ap.error("donner soit un fichier d'entrée, soit --resume <identifiant du run>")
+    if args.resume:
+        given = [o for o in RUN_OPTIONS if getattr(args, o) is not None]
+        if given:
+            ap.error("avec --resume, les options du run sont relues dans son run.json : retirer "
+                     + ", ".join("--" + o.replace("_", "-") for o in given))
+        run_id = args.resume.strip().strip("/")
     else:
-        input_path = Path(args.input)
-        output = Path(args.output) if args.output else input_path.with_name(input_path.stem + "_coded.csv")
-        cache_path = output.with_name(output.name + ".cache.jsonl")
-        header, body, i_label, i_city = read_input(input_path, delimiter, args.encoding, args.col_label, args.col_city)
-    if args.no_cache:
-        cache_path = None
-    elif not args.dry_run:
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-    labels = [r[i_label].strip() for r in body]
-    cities = [r[i_city].strip() if i_city is not None else "" for r in body]
+        if not args.input.endswith(".parquet"):
+            raise SystemExit(f"L'entrée doit être un fichier Parquet (.parquet) : {args.input}")
+        run_id = new_run_id()
+    run_dir = f"{args.runs_dir.rstrip('/')}/{run_id}"
+    local_cache = DATA_DIR / "cache" / f"{run_id}.jsonl"
+    resume_cmd = f"uv run run.py --resume {run_id}" + (f" --runs-dir {args.runs_dir}" if args.runs_dir != ap.get_default("runs_dir") else "")
+
+    # Identifiants S3 seulement si l'on lit ou écrit sur le S3 (un essai local reste hors ligne).
+    con = connect() if is_s3(run_dir) and (args.resume or not args.dry_run) or is_s3(args.input or "") else duckdb.connect()
+    if args.resume:
+        info = read_run_info(con, run_dir)
+        if info["complete"]:
+            log(f"Le run {run_id} est déjà terminé : sortie dans {run_dir}/.")
+            if has_cache(con, run_dir, local_cache) and not args.dry_run and delete_cache(con, run_dir, run_id, local_cache):
+                log("  cache supprimé (il restait d'une suppression interrompue)")
+            return 0
+        params = {k: info[k] for k in ("input", "col_label", "col_city", "nomenclature", "tiers", "search_provider", "force_search", "websearch")}
+        if is_s3(params["input"]) and not is_s3(run_dir):
+            con = connect()
+        log(f"Reprise du run {run_id} ({run_dir}/)")
+    else:
+        opts = {o: d if getattr(args, o) is None else getattr(args, o) for o, d in RUN_OPTIONS.items()}
+        params = {"input": args.input, "col_label": opts["col_label"], "col_city": opts["col_city"],
+                  "nomenclature": opts["nomenclature"], "tiers": list(opts["tiers"]),
+                  "search_provider": resolve_provider(opts["search_provider"]),
+                  "force_search": opts["force_search"], "websearch": not opts["no_websearch"]}
+
+    nomenclature = load_nomenclature(params["nomenclature"])  # chargée une fois, injectée dans chaque prompt
+    exemples = load_examples(params["nomenclature"])  # {} si la nomenclature n'a pas de colonne exemples
+    labels, cities = read_parquet_input(con, params["input"], params["col_label"], params["col_city"])
 
     # 1. Passe regex
+    tiers = tuple(params["tiers"])
     regex_cache: dict[str, dict] = {}
     regex_results = []
     for label in labels:
@@ -334,15 +314,15 @@ def main() -> int:
             regex_cache[label] = rules.coder(label, tiers)
         regex_results.append(regex_cache[label])
     status_counts = collections.Counter(r["statut"] for r in regex_results)
-    print(f"{len(body)} lignes lues dans {args.input}", file=sys.stderr)
-    for status in ("code", "hors_champ", "ambigu", "aucune"):
-        print(f"  regex {status:10s} {status_counts[status]:6d}  ({100 * status_counts[status] / max(len(body), 1):.1f} %)", file=sys.stderr)
+    print(f"{len(labels)} lignes lues dans {params['input']}", file=sys.stderr)
+    for status in ("code", "ambigu", "aucune"):
+        print(f"  regex {status:10s} {status_counts[status]:6d}  ({100 * status_counts[status] / len(labels):.1f} %)", file=sys.stderr)
 
-    # 2. Couples (libellé, commune) à envoyer au LLM, dans l'ordre du fichier
+    # 2. Couples (libellé, commune) à envoyer au LLM, dans l'ordre du fichier ; cache du run si reprise
     keys = list(dict.fromkeys(
         (lab, cit) for lab, cit, r in zip(labels, cities, regex_results) if r["statut"] in ("ambigu", "aucune")
     ))
-    cache = load_cache(cache_path) if cache_path and not args.dry_run else {}
+    cache, not_exported = load_cache(con, run_dir, local_cache) if args.resume else ({}, [])
     to_call = [k for k in keys if k not in cache]
     if args.limit is not None:
         to_call = to_call[: args.limit]
@@ -354,58 +334,86 @@ def main() -> int:
         print(f"  [dry-run] appels LLM qui seraient faits : {n_calls}", file=sys.stderr)
         return 0
 
-    # 3. Passe LLM
-    llm_results = dict(cache)
-    if to_call and not args.no_llm:
-        provider = resolve_provider(args.search_provider)
+    # 3. Vérifications avant tout appel, puis run.json (un run qui échoue ici ne laisse pas de dossier)
+    provider, websearch, force_search = params["search_provider"], params["websearch"], params["force_search"]
+    will_call = bool(to_call) and not args.no_llm
+    if will_call:
         try:
-            if not args.no_websearch:
+            if websearch:
                 check_provider(provider)
             from llm.client import get_client
             get_client()  # vérifie LLM_LAB_API_KEY
-            if not os.getenv("LLM_LAB_MODEL"):
+            model = os.getenv("LLM_LAB_MODEL")
+            if not model:
                 raise ValueError("LLM_LAB_MODEL est absent du fichier .env")
+            cached_models = {r["model"] for r in cache.values()} - {""}
+            if cached_models - {model}:
+                raise ValueError(f"le run a été commencé avec {', '.join(sorted(cached_models))}, et le .env indique "
+                                 f"{model} : un même run ne doit pas mélanger deux modèles")
         except (ValueError, RuntimeError) as e:
             print(f"Erreur : {e}.", file=sys.stderr)
             return 1
-        if args.no_websearch:
-            search = "sans recherche web" + (" (--force-search ignoré)" if args.force_search else "")
-        else:
-            mode = "recherche obligatoire" if args.force_search else "recherche au choix du modèle"
-            search = f"{mode}, fournisseur : {provider}"
-        log(f"  appels LLM : {len(to_call)} ({search}, {args.workers} en parallèle) ; "
-            f"un suivi s'affiche au moins toutes les 30 s")
-        llm_results.update(run_llm_pass(to_call, cache_path, nomenclature, provider, max(args.workers, 1), websearch=not args.no_websearch, exemples=exemples,
-                                              force_search=args.force_search))
+    if not args.resume:
+        write_run_info(con, run_dir, {"run_id": run_id, **params, "complete": False})
+        log(f"Run {run_id} : {run_dir}/")
 
-    # 4. Écriture du fichier de sortie
-    added_columns = ADDED_COLUMNS + (["trace_json"] if args.trace else [])
+    # 4. Passe LLM ; les lignes du cache local pas encore exportées partent au prochain checkpoint
+    llm_results = dict(cache)
+    run_cache = RunCache(con, run_dir, local_cache, buffer=not_exported)
+    try:
+        if will_call:
+            if not websearch:
+                search = "sans recherche web" + (" (--force-search ignoré)" if force_search else "")
+            else:
+                mode = "recherche obligatoire" if force_search else "recherche au choix du modèle"
+                search = f"{mode}, fournisseur : {provider}"
+            log(f"  appels LLM : {len(to_call)} ({search}, {args.workers} en parallèle) ; "
+                f"un suivi s'affiche au moins toutes les 30 s")
+            llm_results.update(run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
+                                            websearch=websearch, exemples=exemples, force_search=force_search))
+    finally:
+        run_cache.flush()
+        run_cache.close()
+
+    # 5. Écriture du fichier de sortie
     added_rows = []
     for label, city, regex in zip(labels, cities, regex_results):
-        llm = None if regex["statut"] in ("code", "hors_champ") else llm_results.get((label, city))
-        values = build_output_values(regex, llm, nomenclature, args.trace)
-        added_rows.append({c: "" if values[c] is None else str(values[c]) for c in added_columns})
+        llm = None if regex["statut"] == "code" else llm_results.get((label, city))
+        values = build_output_values(regex, llm, nomenclature)
+        added_rows.append({c: "" if values[c] is None else str(values[c]) for c in ADDED_COLUMNS})
     # Cohérence : libellés équivalents (SAS, pluriel, article…) mais codes différents
     codes = [v["code"] for v in added_rows]
     for values, flag in zip(added_rows, colonne_coherence(labels, codes)):
         values["coherence_codes"] = flag
     divergents = groupes_divergents(labels, codes)
     method_counts = collections.Counter(v["method"] for v in added_rows)
-    if parquet:
-        write_parquet_output(con, args.input, output, added_rows)
-    else:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        with open(output, "w", encoding="utf-8", newline="") as f:
-            writer = csv.writer(f, delimiter=delimiter)
-            writer.writerow(header + added_columns)
-            for row, values in zip(body, added_rows):
-                writer.writerow(row + [values[c] for c in added_columns])
+    output = f"{run_dir}/{Path(params['input']).name.removesuffix('.parquet')}_coded.parquet"
+    if not is_s3(output):
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+    write_parquet_output(con, params["input"], output, added_rows)
     print(f"\nFichier écrit : {output}", file=sys.stderr)
     print("  méthode : " + ", ".join(f"{m} {n}" for m, n in sorted(method_counts.items())), file=sys.stderr)
     if divergents:
         print(f"  cohérence : {len(divergents)} groupe(s) de libellés équivalents aux codes différents "
               f"(colonne coherence_codes) :", file=sys.stderr)
         print("\n".join(resume(divergents, 10)), file=sys.stderr)
+
+    # 6. Fin du run : complet -> le cache fait doublon avec la sortie et est supprimé ; sinon il est gardé
+    n_pending, n_error = method_counts["pending"], method_counts["error"]
+    if n_pending or n_error:
+        log(f"\nRun incomplet ({n_pending} ligne(s) en attente, {n_error} en erreur) : cache gardé.\n"
+            f"  Pour reprendre : {resume_cmd}")
+        return 0
+    n_written = con.execute("SELECT count(*) FROM read_parquet(?)", [output]).fetchone()[0]
+    if n_written != len(labels):
+        log(f"\nATTENTION : la sortie a {n_written} lignes au lieu de {len(labels)} : cache gardé.\n"
+            f"  Pour reprendre : {resume_cmd}")
+        return 1
+    write_run_info(con, run_dir, {"run_id": run_id, **params, "complete": True})
+    if has_cache(con, run_dir, local_cache) and delete_cache(con, run_dir, run_id, local_cache):
+        log("\nRun complet : cache supprimé (la sortie contient tous les résultats).")
+    else:
+        log("\nRun complet.")
     return 0
 
 
