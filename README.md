@@ -8,11 +8,6 @@ nomenclature des types de magasins de la BdF :
 2. les autres libellés sont classés par un **LLM de llm.lab** (SSP Cloud), auquel on ajoute un outil de
    **recherche web** (SearXNG en local, ou l'API Serper) par function calling.
 
-```
-libellé + commune ─► regex ─► code ? ──oui──────────────────────────────► sortie
-                                │ non (ambigu / aucune)                     ▲
-                                └─► LLM llm.lab ⇄ web_search ─► JSON validé ─┘
-```
 
 📖 Données, fonctionnement du pipeline, hypothèses et points techniques : la
 **[méthodologie](https://inseefrlab.github.io/codif-shop-types/)**, publiée à chaque push sur `main`

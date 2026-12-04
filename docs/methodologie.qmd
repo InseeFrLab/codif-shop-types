@@ -29,21 +29,24 @@ Les données ne sont pas versionnées. Elles sont sur le S3 du SSP Cloud, dans
 avec DuckDB (variables `AWS_*` du SSP Cloud). On peut aussi les copier dans `data/` avec
 `aws s3 cp … --endpoint-url $AWS_ENDPOINT_URL`.
 
-| Fichier | Origine | Contenu | Format |
-|---|---|---|---|
-| `liste_magasins_a_coder.csv` | enquête | Couples libellé × commune à coder, **non annotés**. 13 243 lignes, 10 773 libellés distincts, commune absente pour 1 817 lignes. | TSV, latin-1, CRLF. **En-tête décalé d'une colonne** : la 1re colonne (sans nom) est un identifiant, `MAG_DEP` est en fait la 2e colonne (libellé) et `COM_DEP` la 3e (commune). `run.py` ne le lit pas : il utilise la version Parquet. |
-| `liste_magasins_a_coder.parquet` | dérivé du CSV | Mêmes données, colonnes remises en place : `ID` (entier), `MAG_DEP`, `COM_DEP` (`null` si absente). C'est l'entrée du pipeline, entière ou par échantillons. | Parquet, UTF-8 |
-| `Liste_Pointsdevente_BDF2026.csv` | DRTI | **Liste annotée** de 1 111 enseignes. Elle sert à écrire les règles regex, à les contrôler et à fournir des exemples au LLM. | CSV `;`, UTF-8. Colonnes `identifiant;libelle` ; l'identifiant vaut `<code>_<n°>` (`111_01;Auchan`), le code est le préfixe. |
-| `nmcl_magasins.csv` | BdF | Nomenclature brute, avec très peu de documentation : un code et un libellé par poste. | CSV `;`, Windows-1252, colonnes `code;libellé` |
-| `nmcl_magasins_exemples.csv` | dérivé (`llm.nomenclature_exemples`) | Nomenclature **enrichie** : au plus 10 exemples annotés par code (373 exemples sur 51 codes). C'est celle que le LLM utilise par défaut. | CSV `;`, UTF-8, `code;libellé;exemples`, exemples séparés par ` \| ` |
-| `samples/` | `sampling.draw_sample` | Échantillons tirés de la liste à coder : `liste_magasins_a_coder_n<taille>_seed<graine>_<JJMMAAAA>.parquet` | Parquet |
-| `runs/<identifiant>/` | `run.py` | Un dossier par run (`run_JJMMAAAA_HHMM_SS_xxxx`) : `run.json` (entrée et options), `<nom>_coded.parquet` (sortie), et `cache/` le temps du run (@sec-cache) | JSON, Parquet |
+| Fichier | Contenu |
+|---|---|
+| `liste_magasins_a_coder.csv`<br>[TSV, latin-1, CRLF]{.small .text-muted} | *Enquête.* Couples libellé × commune à coder, **non annotés**. 13 243 lignes, 10 773 libellés distincts, commune absente pour 1 817 lignes. `run.py` ne le lit pas : il utilise la version Parquet. |
+| `liste_magasins_a_coder.parquet`<br>[Parquet, UTF-8]{.small .text-muted} | *Dérivé du CSV.* Mêmes données, colonnes remises en place : `ID` (entier), `MAG_DEP`, `COM_DEP` (`null` si absente). C'est l'entrée du pipeline, entière ou par échantillons. |
+| `Liste_Pointsdevente_BDF2026.csv`<br>[CSV `;`, UTF-8]{.small .text-muted} | *DRTI.* **Liste annotée** de 1 111 enseignes. Elle sert à écrire les règles regex, à les contrôler et à fournir des exemples au LLM. Colonnes `identifiant;libelle` ; l'identifiant vaut `<code>_<n°>` (`111_01;Auchan`), le code est le préfixe. |
+| `nmcl_magasins.csv`<br>[CSV `;`, Windows-1252]{.small .text-muted} | *BdF.* Nomenclature brute, avec très peu de documentation : un code et un libellé par poste (colonnes `code;libellé`). |
+| `nmcl_magasins_exemples.csv`<br>[CSV `;`, UTF-8]{.small .text-muted} | *Dérivé (`llm.nomenclature_exemples`).* Nomenclature **enrichie** : au plus 10 exemples annotés par code (373 exemples sur 51 codes). C'est celle que le LLM utilise par défaut. Colonnes `code;libellé;exemples`, exemples séparés par ` \| `. |
+| `samples/`<br>[Parquet]{.small .text-muted} | *Produit par `sampling.draw_sample`.* Échantillons tirés de la liste à coder (@sec-echantillonnage). |
+| `runs/<identifiant>/`<br>[JSON, Parquet]{.small .text-muted} | *Produit par `run.py`.* Un dossier par run (`run_JJMMAAAA_HHMM_SS_xxxx`) : `run.json` (entrée et options), `<nom>_coded.parquet` (sortie), et `cache/` le temps du run (@sec-cache). |
 
 En local, un fichier d'évaluation de `data/sorties/` contient l'annotation de quelques centaines
 de lignes **par un agent IA** (verdict et code attendu), non relue par un humain. Il sert de
 **référence provisoire** pour comparer les runs, en attendant des annotations humaines (voir @sec-evaluation).
 
 Pièges connus dans les données :
+
+- `liste_magasins_a_coder.csv` a un **en-tête décalé d'une colonne** : la 1re colonne (sans nom) est
+  un identifiant, `MAG_DEP` est en fait la 2e colonne (libellé) et `COM_DEP` la 3e (commune).
 - Les libellés sont en majuscules, presque sans accents, et certains sont mal encodés
   (`THEA¢TRE` pour THÉÂTRE, `CRAªPERIE` pour CRÊPERIE).
 - Les codes `420` et `990` de la liste annotée n'existent pas dans la nomenclature : aucune règle ne
@@ -61,6 +64,7 @@ Cliquer sur le schéma pour l'agrandir, ou [l'ouvrir seul](processus.svg) pour z
 [`processus.excalidraw`](processus.excalidraw), s'ouvre sur [excalidraw.com](https://excalidraw.com)
 (voir @sec-schema). En résumé :
 
+::: {.column-page-right}
 ```
 entrée Parquet (libellé, commune)
   │
@@ -79,6 +83,7 @@ entrée Parquet (libellé, commune)
   ▼                                                                       ▼
 5. contrôle de cohérence entre libellés équivalents ─► 6. écriture du Parquet (S3 par défaut)
 ```
+:::
 
 1. **Regex** (`rules/rules.py`, fonction `coder`). Chaque libellé, une fois normalisé (majuscules,
    sans accents, ponctuation remplacée par des espaces), est confronté aux 266 règles. Il en sort un
@@ -178,6 +183,7 @@ D'où `--force-search`, activé par défaut : le premier appel impose l'outil (@
 Le prompt demande de répondre `99` quand l'enseigne n'est identifiée que de façon probable : plusieurs homonymes, résultats de recherche qui ne correspondent pas, nom trop générique. Il autorise aussi le code du regroupement parent quand le modèle hésite entre deux sous-catégories. Un `99` honnête se repère et se relit ; un code faux passe inaperçu.
 
 Le modèle indique aussi sa **confiance** (`llm_confidence`) :
+
 - `haute` : activité écrite dans le libellé, ou enseigne identifiée par une source trouvée en recherche ;
 - `moyenne` : activité sûre, mais hésitation entre deux codes voisins ;
 - `basse` : activité incertaine, avec un code `99` ou un code de regroupement.
@@ -189,6 +195,7 @@ Une enseigne que le modèle « connaît » sans l'avoir vérifiée ne peut pas �
 Le libellé désigne le plus souvent un magasin, mais parfois aussi un club, un service ou une
 description libre. Le prompt demande donc au modèle d'envisager les différentes lectures du
 libellé, et cite deux pièges :
+
 - « Boutique du / Comptoir du + métier » désigne un magasin de produits pour ce métier, pas le
   service ;
 - `CLUB`, `ASSOCIATION`, `AMICALE`… désignent une adhésion : 622 si c'est un club sportif, 659 sinon.
@@ -261,7 +268,7 @@ ce que le programme envoie à Serper et ce qu'il reçoit en retour.
 Exemple réel : requête « L'ATELIER Malakoff » envoyée à Serper avec les paramètres du
 programme. Voici, tel quel, le texte que le modèle reçoit :
 
-```
+```text
 [1] L'ATELIER, Malakoff - 104 Avenue Pierre Brossolette - Restaurant Avis, Numéro de Téléphone & Photos
 https://www.tripadvisor.fr/Restaurant_Review-g947973-d13144300-Reviews-L_Atelier-Malakoff_Hauts_de_Seine_Ile_de_France.html
 Une cuisine familiale avec de très bonnes surprises. Le poisson est entier et pas en filet. Les recette portugaises à base de porc sont très bonne.
@@ -432,6 +439,7 @@ portugais. Ce sont les pages web renvoyées par `/search` (@sec-function-calling
 restaurant.
 
 **Des résultats qui varient.** Une même requête ne renvoie pas toujours les mêmes résultats :
+
 - Serper interroge Google en direct à chaque appel : les résultats suivent les changements de
   Google, d'un jour à l'autre et parfois en quelques minutes.
 - `gl=fr` ne limite pas les résultats à la France. Google décrit ce paramètre comme un bonus donné
@@ -465,6 +473,7 @@ suivis d'exemples de libellés réels déjà classés par les experts (@sec-exem
 qu'un numéro de département.
 
 Le prompt donne ensuite des consignes sur trois points :
+
 - **la recherche web** : chercher au moins une fois (ou seulement en cas de doute, si la recherche
   n'est pas imposée, @sec-recherche-obligatoire), écrire le nom exact suivi de la commune sans mot ajouté, et ne relancer
   une recherche que si la première ne permet pas de conclure ;
@@ -489,6 +498,7 @@ continue avec les lignes suivantes.
 Un run classe des milliers de magasins, et un crash (service SSP Cloud redémarré, coupure réseau)
 ne doit pas faire perdre ni repayer les appels déjà faits. Chaque run a donc son propre cache, en
 deux exemplaires :
+
 - **en local**, `data/cache/<identifiant>.jsonl` : chaque réponse valide y est ajoutée dès qu'elle
   arrive ;
 - **sur le S3**, dans `cache/` du dossier du run : tous les 100 réponses, un fichier Parquet y est
@@ -542,10 +552,12 @@ tentative. Un appel bloqué finit donc en `error` au lieu de bloquer le run.
 ### Échantillonnage reproductible {#sec-echantillonnage}
 
 `sampling.draw_sample` trie les lignes par `md5(graine || '-' || ID)` et garde les premières :
+
 - même graine, même échantillon, sur n'importe quelle machine ;
 - pour une même graine, l'échantillon de 100 est inclus dans celui de 200.
 
-Ces échantillons ne servent qu'à la phase de prototypage, pour tester et comparer les versions du
+Ils sont enregistrés dans `samples/`, sous le nom
+`liste_magasins_a_coder_n<taille>_seed<graine>_<JJMMAAAA>.parquet`. Ces échantillons ne servent qu'à la phase de prototypage, pour tester et comparer les versions du
 pipeline sur un petit nombre de lignes.
 
 ### Choix des exemples annotés {#sec-choix-exemples}
@@ -553,6 +565,7 @@ pipeline sur un petit nombre de lignes.
 Les libellés de la nomenclature fournie ne sont pas assez détaillés pour départager certains codes :
 nous l'avons donc enrichie nous-mêmes d'exemples, tirés de la liste annotée (voir @sec-exemples).
 `llm.nomenclature_exemples` choisit ces exemples de façon déterministe :
+
 1. pour chaque code, les libellés annotés sont regroupés par leurs 5 premiers caractères normalisés
    (Boucher, Boucherie et Boucherie halal forment un seul groupe) ;
 2. les groupes les plus fournis passent en premier, car ce sont souvent les types génériques ;
@@ -576,9 +589,11 @@ GitHub régénère le schéma, produit la page et la publie sur GitHub Pages.
 **Tests réalisés à ce jour** (qwen3-8-27b, Serper, avant l'ajout des exemples annotés et de la
 recherche obligatoire).
 
-> **Ordres de grandeur provisoires.** Le code attendu de chaque ligne a été fixé par un agent IA,
-> pas par un humain. Ces ordres de grandeur servent à comparer les méthodes et les runs entre eux ;
-> ils seront recalculés quand des annotations humaines seront disponibles.
+::: {.callout-warning title="Ordres de grandeur provisoires"}
+Le code attendu de chaque ligne a été fixé par un agent IA, pas par un humain. Ces ordres de grandeur
+servent à comparer les méthodes et les runs entre eux ; ils seront recalculés quand des annotations
+humaines seront disponibles.
+:::
 
 | Méthode | Part des lignes | Codes justes | Codes faux |
 |---|---|---|---|
@@ -588,6 +603,7 @@ recherche obligatoire).
 | **Ensemble** | | **un peu moins de 9 sur 10** | **moins de 1 sur 10** |
 
 Ces tests ont motivé plusieurs choix décrits plus haut :
+
 - les exemples annotés (@sec-exemples) ;
 - la recherche obligatoire (@sec-recherche-obligatoire) ;
 - l'abstention et la confiance (@sec-abstention) ;
@@ -598,6 +614,7 @@ provisoire (annotée par IA, dans `data/sorties/`), de préférence
 sur un autre échantillon. Les cas cités en exemple dans le prompt ne prouvent rien sur la capacité du modèle à généraliser.
 
 **Limites connues**
+
 - SearXNG s'arrête quand le service SSP Cloud redémarre. Certains de ses moteurs renvoient des
   captchas selon l'IP ; la recherche fonctionne alors avec les moteurs restants.
 - Serper est payant : au moins une recherche par libellé envoyé au LLM en mode par défaut.
