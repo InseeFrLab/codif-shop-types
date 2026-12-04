@@ -16,7 +16,15 @@ format:
     number-sections: true
     lightbox: true
     code-copy: true
-    theme: cosmo
+    # Thème cosmo retouché par style.scss : couleurs, liens, tableaux, code.
+    theme: [cosmo, style.scss]
+    # Colonnes des tableaux dimensionnées par le navigateur. Sinon, dès qu'une ligne markdown
+    # dépasse 72 caractères, pandoc impose des colonnes de largeur égale et le texte déborde.
+    tbl-colwidths: false
+    # Blocs de code avec un langage (json, text) : retour à la ligne plutôt que défilement.
+    code-overflow: wrap
+    link-external-icon: true
+    link-external-newwindow: true
 
 crossref:
   sec-prefix: "§"

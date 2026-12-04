@@ -1,0 +1,152 @@
+// Retouches du thème cosmo pour la méthodologie (déclaré dans _quarto.yml : theme: [cosmo, style.scss]).
+// On garde la police du thème (Source Sans Pro) ; on change les couleurs, les liens, le code et les tableaux.
+
+/*-- scss:defaults --*/
+
+// Bleu marine : la couleur des titres du schéma du processus (NAVY dans gen_processus.py).
+$navy: #000091;
+$encre: #1e1e28;
+
+$primary: $navy;
+$body-color: $encre;
+$headings-color: $navy;
+$link-color: $navy;
+$link-hover-color: $navy;
+
+// Source Sans Pro est petite à 16 px.
+$font-size-base: 1.0625rem;
+$line-height-base: 1.6;
+
+// Code en ligne : gris neutre au lieu du violet du thème.
+$code-color: #2b2f3a;
+$code-bg: #f0f2f6;
+
+/*-- scss:rules --*/
+
+// Liens : trait fin, décalé sous le texte et atténué ; plein au survol.
+a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: rgba($navy, 0.35);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+a > code:not(.sourceCode) {
+  color: inherit;
+}
+
+// Renvois internes (« § 4.6 ») : sans soulignement, jamais coupés en fin de ligne.
+a.quarto-xref {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+a.quarto-xref:hover {
+  text-decoration: underline;
+}
+
+// Titres : numéro de section atténué, grandes parties séparées par un filet.
+.header-section-number {
+  color: rgba($navy, 0.45);
+}
+
+main h2 {
+  margin-top: 3rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid rgba($navy, 0.15);
+}
+
+// Code en ligne. Quarto ne passe à la ligne que dans les paragraphes (p code) : pareil dans les
+// listes et les tableaux.
+:not(pre) > code:not(.sourceCode) {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+
+// Blocs de code : même teinte que le code en ligne.
+div.sourceCode,
+main pre:not(.sourceCode) {
+  background-color: #f5f6f9;
+  border: 1px solid #e3e6ee;
+  border-radius: 6px;
+}
+
+main pre:not(.sourceCode) {
+  padding: 0.75rem 1rem;
+}
+
+// Bloc sans langage (le schéma ASCII du pipeline) : police réduite pour tenir dans la colonne.
+main pre:not([class]) {
+  font-size: 0.7em;
+}
+
+// Blocs avec langage (code-overflow: wrap) : une URL trop longue est coupée, même sur mobile.
+div.sourceCode code {
+  overflow-wrap: anywhere;
+}
+
+// Bloc ```text (résultats de recherche) : retour à la ligne, comme les blocs avec langage.
+main pre.text {
+  font-size: 0.85em;
+
+  > code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+// Tableaux : en-tête marqué, lignes alternées, cellules alignées en haut.
+main table.table {
+  font-size: 0.92em;
+  margin: 1.25rem 0 1.75rem;
+
+  > thead > tr > th {
+    background-color: #eef0fa;
+    border-bottom: 2px solid $navy;
+    vertical-align: bottom;
+  }
+
+  > tbody > tr:nth-child(even) {
+    background-color: #f7f8fb;
+  }
+
+  td,
+  th {
+    vertical-align: top;
+  }
+
+}
+
+// Un identifiant long peut être coupé n'importe où pour que le tableau tienne, sauf dans la première
+// colonne (noms de fichiers, de colonnes) : le navigateur l'élargit plutôt que de couper les noms.
+main table.table td:not(:first-child) code {
+  overflow-wrap: anywhere;
+}
+
+// Petits écrans : on coupe aussi les noms de la première colonne, avec un tableau plus compact et
+// la césure des mots longs.
+@media (max-width: 767.98px) {
+  main table.table td code {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 575.98px) {
+  // Un code en ligne sans espace (ex. read_parquet('…/cache/*.parquet')) élargirait la page.
+  main code:not(.sourceCode) {
+    overflow-wrap: anywhere;
+  }
+
+  main table.table {
+    font-size: 0.85em;
+    hyphens: auto;
+
+    > :not(caption) > * > * {
+      padding: 0.35rem 0.3rem;
+    }
+  }
+}
