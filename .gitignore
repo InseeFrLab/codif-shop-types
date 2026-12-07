@@ -17,6 +17,8 @@ data/sorties/
 *_coded.parquet
 data/cache/
 data/runs/
+# Annotations manuelles et copies locales des fichiers annotés (annotation.app)
+data/annotations/
 
 # Rendu Quarto de la méthodologie (publié par .github/workflows/docs.yml)
 docs/_site/
