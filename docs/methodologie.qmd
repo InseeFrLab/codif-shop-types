@@ -39,10 +39,8 @@ avec DuckDB (variables `AWS_*` du SSP Cloud). On peut aussi les copier dans `dat
 | `samples/`<br>[Parquet]{.small .text-muted} | *Produit par `sampling.draw_sample`.* Échantillons tirés de la liste à coder (@sec-echantillonnage). |
 | `runs/<identifiant>/`<br>[JSON, Parquet]{.small .text-muted} | *Produit par `run.py`.* Un dossier par run (`run_JJMMAAAA_HHMM_SS_xxxx`) : `run.json` (entrée et options), `<nom>_coded.parquet` (sortie), et `cache/` le temps du run (@sec-cache). Après relecture, `annotations/` : un fichier d'annotations humaines par annotateur (@sec-annotation). |
 
-En local, un fichier d'évaluation de `data/sorties/` contient l'annotation de quelques centaines
-de lignes **par un agent IA** (verdict et code attendu), non relue par un humain. Il sert de
-**référence provisoire** pour comparer les runs, en attendant des annotations humaines (voir @sec-evaluation
-et @sec-annotation).
+Un premier jeu d'annotations humaines (300 lignes) est sur le S3, dans
+`runs/run_04122026_1512_18_8d88/annotations/` (@sec-resultats-annotation).
 
 Pièges connus dans les données :
 
@@ -127,9 +125,11 @@ entiers, et les cases vides valent `null`.
 
 ### Les regex d'abord, le LLM pour le reste {#sec-regex-dabord}
 
-Les regex sont gratuites, déterministes et faciles à relire. Sur les tests réalisés à ce jour, elles
-codent environ un tiers des lignes, avec très peu d'erreurs. Le LLM, lui, se trompe plusieurs fois
-plus souvent (ordres de grandeur provisoires, @sec-evaluation). On ne confie donc au LLM que ce que les regex ne savent pas coder sans risque.
+Les regex sont gratuites, déterministes et faciles à relire. Elles codent environ un tiers des
+lignes. Sur l'échantillon annoté par un humain, elles ne se trompent pas moins souvent que le LLM
+dans l'ensemble, mais les règles tirées de la liste annotée (tier A) se trompent rarement, et une
+erreur de règle se corrige une fois pour toutes (@sec-resultats-annotation). Le LLM, payant et non
+reproductible, ne reçoit donc que ce que les regex ne savent pas coder sans risque.
 
 ### Comment sont écrites les règles {#sec-regles}
 
@@ -587,34 +587,65 @@ GitHub régénère le schéma, produit la page et la publie sur GitHub Pages.
 
 ## Évaluation et limites {#sec-evaluation}
 
-**Tests réalisés à ce jour** (qwen3-8-27b, Serper, avant l'ajout des exemples annotés et de la
-recherche obligatoire).
+### Résultats de l'annotation humaine {#sec-resultats-annotation}
 
-::: {.callout-warning title="Ordres de grandeur provisoires"}
-Le code attendu de chaque ligne a été fixé par un agent IA, pas par un humain. Ces ordres de grandeur
-servent à comparer les méthodes et les runs entre eux ; ils seront recalculés quand des annotations
-humaines seront disponibles (@sec-annotation).
-:::
+Le jeu d'annotations est un tirage aléatoire de 300 lignes (@sec-echantillonnage) du fichier
+transmis par l'équipe métier BdF (`liste_magasins_a_coder`). Ces lignes ont été codées par le
+pipeline (qwen3-8-27b, recherche web Serper obligatoire, nomenclature avec exemples annotés, règles
+de tiers A et B), puis annotées par un humain du 4 au 8 décembre 2026, dans l'ordre du fichier, avec
+l'application d'annotation (@sec-annotation). Les annotations sont sur le S3, dans
+`runs/run_04122026_1512_18_8d88/annotations/`. Aucune modification des règles regex ou du prompt
+n'a été faite à la suite de l'analyse de ces annotations : les chiffres ci-dessous mesurent le
+pipeline tel qu'il était lors du run.
 
-| Méthode | Part des lignes | Codes justes | Codes faux |
-|---|---|---|---|
-| Regex | environ un tiers | plus de 9 sur 10 | quelques % |
-| LLM avec recherche web | un peu plus de la moitié | environ 8 sur 10 | environ 1 sur 10 |
-| LLM sans recherche | moins d'un dixième | environ 3 sur 4 | environ 1 sur 5 |
-| **Ensemble** | | **un peu moins de 9 sur 10** | **moins de 1 sur 10** |
+| Méthode | Lignes | Juste | Faux | Doute |
+|---|---|---|---|---|
+| **Ensemble** | 300 | **87 %** | 14 (5 %) | 26 (9 %) |
+| Regex | 95 (32 %) | 86 % | 3 | 10 |
+| · tier A | 75 | 89 % | 2 | 6 |
+| · tier B | 20 | 75 % | 1 | 4 |
+| LLM avec recherche web | 205 (68 %) | 87 % | 11 | 16 |
+| · confiance haute | 146 | 94 % | 2 | 7 |
+| · confiance moyenne | 28 | 68 % | 4 | 5 |
+| · confiance basse | 31 | 71 % | 5 | 4 |
 
-Ces tests ont motivé plusieurs choix décrits plus haut :
+- **Les regex et le LLM font jeu égal** : leurs taux de codes justes sont comparables. Les règles
+  de tier B, écrites par analogie (@sec-regles), se trompent ou font douter plus souvent que celles
+  de tier A, tirées de la liste annotée.
+- **La confiance déclarée par le LLM est un indicateur informatif** (@sec-abstention) : 94 % de codes
+  justes en confiance haute, environ 7 sur 10 en confiance moyenne ou basse. Relire seulement les
+  réponses du LLM en confiance moyenne ou basse et les codes des règles de tier B, soit 79 lignes sur
+  300, aurait couvert 10 des 14 codes faux.
+- **L'abstention du LLM est le plus souvent justifiée** : sur 32 codes `99` donnés par le LLM, 22 sont
+  jugés justes. Dans 5 cas, l'annotateur a trouvé un code en cherchant lui-même, par exemple
+  `HOLA`, une faute de frappe pour les stations-service OLA.
 
-- les exemples annotés (@sec-exemples) ;
-- la recherche obligatoire (@sec-recherche-obligatoire) ;
-- l'abstention et la confiance (@sec-abstention) ;
-- le contrôle de cohérence (@sec-coherence).
+**Pistes d'amélioration** (non appliquées) :
 
-Pour mesurer l'effet de ces changements, lancer un nouveau run et comparer à la référence
-provisoire (annotée par IA, dans `data/sorties/`), de préférence
-sur un autre échantillon. Les cas cités en exemple dans le prompt ne prouvent rien sur la capacité du modèle à généraliser.
+- regex :
+  - `CAFETERIA DU TRAVAIL` est codé 412 parce que la règle 422 reconnaît « cafétéria d'entreprise »
+    et « cafétéria travail », mais pas avec « du » ;
+  - la règle « distributeur » (329, tier B) n'a codé juste aucune de ses lignes : `DISTRIBUTEUR (DAB)`
+    (99 attendu) et `DISTRIBUTEUR LECLERC` (doute) ; il faudrait exclure les DAB et les distributeurs
+    suivis d'une enseigne ;
+  - la règle « … CAFE » en fin de nom (413, tier B) capte `MAGASIN SPECIALISE THE/CAFE` et
+    `CAFE / HOTEL` ;
+- prompt :
+  - trois faux portent sur des galeries ou des centres commerciaux, codés comme une grande surface.
+    Il faudrait préciser qu'un centre commercial n'est pas un commerce (`99`), et qu'une précision
+    entre parenthèses l'emporte sur l'enseigne (`GALERIE AUCHAN (POSTE)` : 652) ;
+  - demander d'essayer une variante orthographique avant de s'abstenir ;
+- conventions d'annotation à fixer :
+  - dons et églises : 659 dans la liste annotée de la DRTI, jugés autrement par l'annotateur ;
+  - `PIZZA` seul ;
+  - les frontières de la nomenclature qui expliquent la plupart des doutes : grossiste ou épicerie
+    (329/114), 222/232, 211/212, 231/239, café-hôtel (413/511).
 
-**Limites connues**
+Pour mesurer l'effet d'une modification des règles ou du prompt, lancer un nouveau run, de
+préférence sur un nouvel échantillon, et l'annoter. Les cas cités en exemple dans le prompt ne
+prouvent rien sur la capacité du modèle à généraliser.
+
+### Limites connues {#sec-limites}
 
 - SearXNG s'arrête quand le service SSP Cloud redémarre. Certains de ses moteurs renvoient des
   captchas selon l'IP ; la recherche fonctionne alors avec les moteurs restants.
@@ -630,7 +661,7 @@ sur un autre échantillon. Les cas cités en exemple dans le prompt ne prouvent 
 
 ### Annotation humaine {#sec-annotation}
 
-Pour remplacer la référence provisoire, une petite application web (`annotation.app`, lancée dans
+Une petite application web (`annotation.app`, lancée dans
 le service SSP Cloud) permet de relire un fichier codé ligne par ligne. Pour chaque magasin,
 l'annotateur voit :
 

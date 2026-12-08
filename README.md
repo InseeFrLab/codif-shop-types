@@ -133,6 +133,10 @@ un chemin.
 - Si le jeton S3 expire, les annotations et le téléchargement continuent de fonctionner ; pour
   exporter, renouveler les variables `AWS_*` et relancer l'application.
 
+Un premier jeu d'annotations humaines (300 lignes tirées au hasard, annotées du 4 au 8 décembre 2026)
+est sur le S3 : `$S3/runs/run_04122026_1512_18_8d88/annotations/`. Ses résultats sont présentés dans
+la méthodologie (section « Résultats de l'annotation humaine »).
+
 Les raccourcis clavier et les conventions de verdict sont dans l'aide de l'application (touche `?`).
 
 ## Autres commandes
