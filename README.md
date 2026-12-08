@@ -72,8 +72,9 @@ Avec `--resume`, seules les options `--workers`, `--limit`, `--dry-run`, `--no-l
 sont permises : les autres sont fixées à la création du run.
 
 La colonne `trace_json` donne, pour chaque recherche, la requête et les résultats lus par le modèle
-(titre, adresse, extrait). Pour relire les résultats, commencer
-par `llm_confidence = basse`, `code = 99` et `coherence_codes` non vide. Les colonnes de sortie sont
+(titre, adresse, extrait). Pour relire les résultats, utiliser l'application d'annotation (section
+suivante) : son filtre « À relire en priorité » regroupe notamment `llm_confidence = basse`, `code = 99`
+posé par le LLM et `coherence_codes` non vide. Les colonnes de sortie sont
 décrites dans la [méthodologie](https://inseefrlab.github.io/codif-shop-types/#sec-pipeline).
 
 ### Reprendre un run interrompu
@@ -93,6 +94,50 @@ La reprise relit le cache (S3 et local), ne rappelle le LLM que pour les magasin
 le cache est supprimé : il fait alors doublon avec la sortie. La suppression sur le S3 passe par la
 commande `aws`, installée sur le SSP Cloud. Un nouveau run ne réutilise jamais le cache d'un autre
 run.
+
+## Annoter un fichier codé : `annotation.app`
+
+Une petite application web, lancée dans le service, sert à dire pour chaque magasin d'un fichier codé
+si le code est **juste**, **faux** ou **douteux**, avec le code attendu et un commentaire. Elle
+affiche les entrées, le code choisi, comment il a été choisi (règles regex, justification et
+recherches web du LLM), des boutons Google / Google Maps sur « enseigne + commune » et la
+nomenclature, avec ses exemples annotés.
+
+```bash
+uv run -m annotation.app                                   # puis ouvrir l'adresse affichée
+uv run -m annotation.app $S3/runs/<identifiant>/<nom>_coded.parquet --annotateur "Prénom Nom"
+```
+
+Ouvrir l'adresse affichée au démarrage, de la forme `https://<service>/proxy/5000/` : elle passe par
+le proxy de code-server, et l'application n'écoute que sur la machine (elle n'a pas de mot de
+passe). À l'accueil, on choisit un run du S3, on importe un fichier depuis l'ordinateur ou on donne
+un chemin.
+
+| Option | Effet |
+|---|---|
+| `--port` | Port local (défaut 5000) |
+| `--annotateur` | Nom enregistré avec chaque annotation (défaut : `GIT_USER_NAME`) ; modifiable dans la page |
+| `--runs-dir` | Dossier des runs proposés à l'accueil (défaut : `$S3/runs`) |
+| `--nomenclature` | Nomenclature si le run n'a pas de `run.json` (sinon celle du run) |
+| `--dossier` | Dossier des annotations locales (défaut : `data/annotations/`) |
+
+- Chaque clic est enregistré tout de suite dans `data/annotations/` (jamais versionné) : rien n'est
+  perdu si la page ou le service s'arrête.
+- Le S3 n'est écrit que par le bouton « Exporter vers le S3 » :
+  `runs/<identifiant>/annotations/annotations_<annotateur>.parquet`, remplacé à chaque export.
+  « Télécharger » donne le même contenu en CSV ou en Parquet.
+- Dans un nouveau service, « Exporter vers le S3 » propose de récupérer l'export précédent avant de
+  le remplacer.
+- Pour mesurer la qualité, annoter dans l'ordre du fichier (un échantillon est dans un ordre
+  aléatoire) : le « Bilan » ne calcule les taux que sur le début du fichier annoté sans trou.
+- Si le jeton S3 expire, les annotations et le téléchargement continuent de fonctionner ; pour
+  exporter, renouveler les variables `AWS_*` et relancer l'application.
+
+Un premier jeu d'annotations humaines (300 lignes tirées au hasard, annotées du 4 au 8 décembre 2026)
+est sur le S3 : `$S3/runs/run_04122026_1512_18_8d88/annotations/`. Ses résultats sont présentés dans
+la méthodologie (section « Résultats de l'annotation humaine »).
+
+Les raccourcis clavier et les conventions de verdict sont dans l'aide de l'application (touche `?`).
 
 ## Autres commandes
 

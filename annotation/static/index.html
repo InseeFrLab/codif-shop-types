@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Annotation des lieux d'achat</title>
+<script>if(!location.pathname.endsWith('/'))location.replace(location.pathname+'/'+location.search+location.hash);</script>
+<link rel="stylesheet" href="static/style.css">
+<script defer src="static/app.js"></script>
+</head>
+<body>
+<header id="entete">
+  <div class="titre">Annotation des lieux d'achat</div>
+  <div id="entete-fichier"></div>
+  <div id="entete-progression"></div>
+  <div id="entete-enregistrement"></div>
+  <div id="entete-actions"></div>
+</header>
+<div id="bandeaux"></div>
+
+<main id="accueil" hidden></main>
+
+<main id="travail" hidden>
+  <section id="file" aria-label="Lignes du fichier">
+    <div id="file-filtres"></div>
+    <div id="file-compte"></div>
+    <ol id="file-liste"></ol>
+  </section>
+  <section id="detail" aria-label="Détail de la ligne"></section>
+  <aside id="droite">
+    <section id="annotation" aria-label="Annotation"></section>
+    <section id="nomenclature" aria-label="Nomenclature">
+      <div class="nmcl-tete">
+        <input id="nmcl-recherche" type="search" placeholder="Chercher un code, un libellé, un exemple…  ( / )" autocomplete="off">
+        <button id="nmcl-tout" type="button" title="Tout déplier ou replier">±</button>
+      </div>
+      <div id="nmcl-arbre"></div>
+    </section>
+  </aside>
+</main>
+
+<div id="calque" hidden><div id="boite" role="dialog" aria-modal="true"></div></div>
+<noscript>Cette application a besoin de JavaScript.</noscript>
+</body>
+</html>
