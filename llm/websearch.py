@@ -41,6 +41,7 @@ UTILISATION
 import json
 import os
 import sys
+import time
 
 from dotenv import load_dotenv
 
@@ -95,12 +96,14 @@ def web_search(
       - texte   : les résultats sous forme de texte compact, envoyé au modèle ;
       - détails : un dictionnaire décrivant la recherche (requête, moteurs qui ont
                   répondu, moteurs en échec, résultats retenus avec leur titre, URL
-                  et extrait), pour garder une trace de ce qui a été fait. Le modèle
-                  ne voit pas ce dictionnaire (il ne reçoit que le texte).
+                  et extrait, durée "duree_s" en secondes), pour garder une trace de ce
+                  qui a été fait. Le modèle ne voit pas ce dictionnaire (il ne reçoit
+                  que le texte).
 
     `provider` : "searxng" ou "serper" (sinon SEARCH_PROVIDER, sinon "searxng").
     """
     provider = resolve_provider(provider)
+    start = time.monotonic()
     details = {
         "requete": query,
         "moteurs_utilises": [],
@@ -115,8 +118,10 @@ def web_search(
         # l'erreur sous forme de texte au modèle plutôt que de faire planter le
         # programme.
         details["erreur"] = str(e)
+        details["duree_s"] = round(time.monotonic() - start, 2)
         return f"Erreur de recherche : {e}", details
 
+    details["duree_s"] = round(time.monotonic() - start, 2)  # attente du fournisseur
     results = found["resultats"]
     details["moteurs_utilises"] = found["moteurs_utilises"]
     details["moteurs_en_echec"] = found["moteurs_en_echec"]
@@ -138,13 +143,28 @@ def web_search(
 
 
 def _record_usage(stats: dict | None, response) -> None:
-    """Cumule le nombre d'appels et de tokens dans `stats` (si fourni)."""
+    """Cumule dans `stats` (si fourni) le nombre d'appels et les tokens (total, prompt, réponse)."""
     if stats is None:
         return
     stats["calls"] = stats.get("calls", 0) + 1
     usage = getattr(response, "usage", None)
     if usage is not None:
-        stats["tokens"] = stats.get("tokens", 0) + (getattr(usage, "total_tokens", 0) or 0)
+        for key, attr in (("tokens", "total_tokens"), ("prompt_tokens", "prompt_tokens"),
+                          ("completion_tokens", "completion_tokens")):
+            stats[key] = stats.get(key, 0) + (getattr(usage, attr, 0) or 0)
+
+
+def _create(client, stats: dict | None, **kwargs):
+    """Un appel au modèle, chronométré : le temps d'attente s'ajoute à stats["inference_s"]
+    (même si l'appel échoue, par exemple après le délai maximal), l'usage à stats."""
+    start = time.monotonic()
+    try:
+        response = client.chat.completions.create(**kwargs)
+    finally:
+        if stats is not None:
+            stats["inference_s"] = stats.get("inference_s", 0.0) + time.monotonic() - start
+    _record_usage(stats, response)
+    return response
 
 
 def run_agent(
@@ -171,7 +191,9 @@ def run_agent(
     variable SEARCH_PROVIDER du .env, sinon "searxng".
 
     `stats` (optionnel) : dictionnaire que la fonction remplit avec "calls" (nombre
-    d'appels au modèle) et "tokens" (total de tokens consommés).
+    d'appels au modèle), "tokens", "prompt_tokens", "completion_tokens" (tokens consommés),
+    "inference_s" (secondes passées à attendre le modèle) et "search_s" (secondes passées à
+    attendre les recherches web). Sous charge, l'attente du modèle inclut la file de llm.lab.
     `verbose` : False supprime l'affichage "[tool] web_search(...)" (utile en parallèle).
     `websearch` : False appelle le modèle sans l'outil web_search (aucune recherche possible).
     `force_search` : True impose au moins une recherche (tool_choice="required" au premier
@@ -180,8 +202,7 @@ def run_agent(
     client = get_client()
     model = os.environ["LLM_LAB_MODEL"]
     if not websearch:
-        response = client.chat.completions.create(model=model, messages=messages)
-        _record_usage(stats, response)
+        response = _create(client, stats, model=model, messages=messages)
         return response.choices[0].message.content or "", []
 
     provider = resolve_provider(provider)
@@ -193,10 +214,7 @@ def run_agent(
         # Recherche imposée : au premier tour, tool_choice="required" oblige le modèle à
         # demander un outil. Sinon, on laisse le modèle décider (paramètre non envoyé).
         forced = {"tool_choice": "required"} if force_search and iteration == 0 else {}
-        response = client.chat.completions.create(
-            model=model, messages=messages, tools=TOOLS, **forced
-        )
-        _record_usage(stats, response)
+        response = _create(client, stats, model=model, messages=messages, tools=TOOLS, **forced)
         message = response.choices[0].message
 
         # Cas 1 : pas de demande d'outil -> c'est la réponse finale.
@@ -213,6 +231,8 @@ def run_agent(
                 print(f"[tool] web_search({args.get('query')!r})", file=sys.stderr)
             text, details = web_search(args.get("query", ""), provider)
             searches.append(details)  # trace pour l'appelant ; le modèle ne la voit pas
+            if stats is not None:
+                stats["search_s"] = stats.get("search_s", 0.0) + details.get("duree_s", 0.0)
             messages.append(
                 {"role": "tool", "tool_call_id": call.id, "content": text}
             )
@@ -221,8 +241,5 @@ def run_agent(
 
     # Trop de recherches : on interdit les outils (tool_choice="none") pour forcer
     # le modèle à répondre avec ce qu'il a déjà trouvé.
-    response = client.chat.completions.create(
-        model=model, messages=messages, tools=TOOLS, tool_choice="none"
-    )
-    _record_usage(stats, response)
+    response = _create(client, stats, model=model, messages=messages, tools=TOOLS, tool_choice="none")
     return response.choices[0].message.content or "", searches

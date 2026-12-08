@@ -37,7 +37,7 @@ avec DuckDB (variables `AWS_*` du SSP Cloud). On peut aussi les copier dans `dat
 | `nmcl_magasins.csv`<br>[CSV `;`, Windows-1252]{.small .text-muted} | *BdF.* Nomenclature brute, avec très peu de documentation : un code et un libellé par poste (colonnes `code;libellé`). |
 | `nmcl_magasins_exemples.csv`<br>[CSV `;`, UTF-8]{.small .text-muted} | *Dérivé (`llm.nomenclature_exemples`).* Nomenclature **enrichie** : au plus 10 exemples annotés par code (373 exemples sur 51 codes). C'est celle que le LLM utilise par défaut. Colonnes `code;libellé;exemples`, exemples séparés par ` \| `. |
 | `samples/`<br>[Parquet]{.small .text-muted} | *Produit par `sampling.draw_sample`.* Échantillons tirés de la liste à coder (@sec-echantillonnage). |
-| `runs/<identifiant>/`<br>[JSON, Parquet]{.small .text-muted} | *Produit par `run.py`.* Un dossier par run (`run_JJMMAAAA_HHMM_SS_xxxx`) : `run.json` (entrée et options), `<nom>_coded.parquet` (sortie), et `cache/` le temps du run (@sec-cache). Après relecture, `annotations/` : un fichier d'annotations humaines par annotateur (@sec-annotation). |
+| `runs/<identifiant>/`<br>[JSON, Parquet]{.small .text-muted} | *Produit par `run.py`.* Un dossier par run (`run_JJMMAAAA_HHMM_SS_xxxx`) : `run.json` (entrée et options), `<nom>_coded.parquet` (sortie), `metrics.json` (temps et tokens consommés, @sec-metriques), et `cache/` le temps du run (@sec-cache). Après relecture, `annotations/` : un fichier d'annotations humaines par annotateur (@sec-annotation). |
 
 Un premier jeu d'annotations humaines (300 lignes) est sur le S3, dans
 `runs/run_04122026_1512_18_8d88/annotations/` (@sec-resultats-annotation).
@@ -113,13 +113,15 @@ entrée Parquet (libellé, commune)
 | `llm_model`, `llm_search_provider` | Modèle utilisé ; `searxng`, `serper`, ou `none` avec `--no-websearch` |
 | `llm_websearch`, `llm_search_count`, `llm_queries` | Le modèle a-t-il cherché, combien de fois, avec quelles requêtes |
 | `llm_justification`, `llm_confidence` | Justification du modèle, et sa confiance : `haute`, `moyenne` ou `basse` |
-| `llm_tokens` | Tokens consommés |
+| `llm_tokens`, `llm_prompt_tokens`, `llm_completion_tokens` | Tokens consommés : total, prompt et réponse |
+| `llm_calls` | Nombre d'appels au modèle pour ce couple (1 + un par tour de recherche) |
+| `llm_duration_s`, `llm_inference_s`, `llm_search_s` | Durée du classement du couple, en secondes, dont l'attente du modèle et l'attente des recherches web (@sec-metriques) |
 | `error` | Message d'erreur si le LLM a échoué |
 | `coherence_codes` | Codes divergents du groupe de libellés équivalents (ex. `129,323`), vide si cohérent |
 | `trace_json` | Détail complet des recherches (requête, moteurs, et pour chaque résultat le titre, l'adresse et l'extrait lus par le modèle ; extraits absents des traces les plus anciennes) |
 
-Dans la sortie, `llm_websearch` est un booléen, `llm_search_count` et `llm_tokens` sont des
-entiers, et les cases vides valent `null`.
+Dans la sortie, `llm_websearch` est un booléen, `llm_search_count`, `llm_calls` et les colonnes
+de tokens sont des entiers, les durées sont des réels, et les cases vides valent `null`.
 
 ## Hypothèses et choix {#sec-hypotheses}
 
@@ -514,7 +516,8 @@ de modèle ou de nomenclature, il suffit donc de lancer un nouveau run.
 **Reprise.** La reprise est manuelle : `uv run run.py --resume <identifiant>`. L'entrée et les
 options sont relues dans `run.json`, écrit au démarrage du run, et ne peuvent pas être changées. Le
 programme réunit le cache du S3 et le cache local, ne rappelle le LLM que pour les couples manquants
-(les échecs ne sont pas mis en cache : ils sont retentés), puis réécrit la sortie. Il refuse de
+(les échecs ne sont pas mis en cache : ils sont retentés), puis réécrit la sortie et complète
+`metrics.json` (@sec-metriques). Il refuse de
 reprendre avec un autre modèle que celui du début du run, pour ne pas mélanger deux modèles.
 
 **Fin du run.** Quand toutes les lignes ont un code (aucune en attente ni en erreur), le cache fait
@@ -527,6 +530,7 @@ Ctrl+C, `--limit`, erreurs), le cache est gardé et la commande de reprise s'aff
 ### Parallélisme et suivi {#sec-parallelisme}
 
 Les appels au LLM partent en parallèle dans un pool de threads (`--workers`, 4 par défaut). Une ligne s'affiche à chaque réponse, avec le code, le nombre de recherches et la durée. Une ligne de suivi s'affiche aussi au moins toutes les 30 s, avec une estimation de la fin.
+Ces mesures sont aussi enregistrées (@sec-metriques).
 
 **Ce que représente un worker.** Un worker traite un couple (libellé, commune) du début à la fin :
 plusieurs requêtes successives à l'API de llm.lab (la première, puis une après chaque recherche
@@ -549,6 +553,41 @@ appel s'allonge et peut finir en erreur (délai maximal, ci-dessous). Surtout, l
 
 Le client OpenAI a un délai maximal `LLM_LAB_TIMEOUT` (120 s par défaut) et une seule nouvelle
 tentative. Un appel bloqué finit donc en `error` au lieu de bloquer le run.
+
+### Temps et tokens consommés {#sec-metriques}
+
+Chaque run garde la trace de ce qu'il a consommé, à deux niveaux.
+
+- **Par couple**, dans la sortie et dans le cache : le nombre d'appels au modèle (`llm_calls`), les
+  tokens du prompt et de la réponse, et la durée du classement (`llm_duration_s`), dont l'attente du
+  modèle (`llm_inference_s`) et l'attente des recherches web (`llm_search_s`). La durée de chaque
+  recherche est aussi dans `trace_json` (champ `duree_s`).
+- **Par run**, dans `metrics.json`, à côté de `run.json`. Le fichier est écrit à la fin de chaque
+  session qui appelle le LLM, même si le run reste incomplet, et chaque reprise y ajoute ses propres
+  chiffres.
+
+| Champ de `metrics.json` | Contenu |
+|---|---|
+| `sessions`, `started_at`, `ended_at` | Nombre de sessions (lancement et reprises), début de la première et fin de la dernière (UTC) |
+| `model`, `workers` | Modèle, et nombre d'appels en parallèle de la dernière session |
+| `llm_wall_s`, `couples_per_min` | Temps réel cumulé des passes LLM, et débit qui en découle |
+| `couples_called`, `couples_error` | Couples envoyés au LLM, et parmi eux ceux en erreur |
+| `model_calls`, `searches`, `search_credits` | Appels au modèle, recherches web et crédits Serper |
+| `prompt_tokens`, `completion_tokens`, `total_tokens` | Tokens consommés |
+| `couples_measured`, `duration_mean_s`, `duration_median_s`, `duration_p90_s` | Durée par couple : moyenne, médiane et 90^e^ centile |
+| `inference_mean_s`, `search_mean_s`, `tokens_mean` | Attente moyenne du modèle et des recherches, et tokens moyens, par couple |
+
+Les compteurs (temps réel, couples, appels, tokens) comptent toutes les tentatives, y compris celles
+qui ont échoué puis ont été refaites à la reprise. Les durées et tokens moyens portent sur les couples
+codés par le LLM, cache compris ; les couples d'un cache plus ancien que ces mesures n'ont pas de
+valeurs et ne sont pas comptés.
+
+Deux précautions de lecture :
+
+- l'attente du modèle comprend la file d'attente de llm.lab, qui est partagé : c'est un temps de
+  réponse, pas un temps de calcul, et il varie avec la charge du service ;
+- les couples sont traités en parallèle (@sec-parallelisme) : la somme des durées par couple dépasse
+  donc le temps réel du run. C'est `llm_wall_s` et `couples_per_min` qui mesurent le débit.
 
 ### Échantillonnage reproductible {#sec-echantillonnage}
 

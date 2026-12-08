@@ -311,7 +311,8 @@ atab = ann("aTAB", "Lignes 1 à 5 : extraits réels de fichiers codés ; la colo
 cx0 = tx0 + table_w + 60
 text_el("CACHE_T", "Une ligne du cache", cx0, ty - 32, 14, align="left", color="#8a6d00")
 cache_txt = ('{"label": "A KABOUL",\n "city": "ALENCON",\n "code": "411",\n "confidence": "haute",\n "justification": "A KABOUL est un\n    restaurant situé à Alençon…",\n'
-             ' "model": "…", "provider": "serper",\n "tokens": 4055,\n "searches": "[ …1 recherche web… ]"}')
+             ' "model": "…", "provider": "serper",\n "tokens": 4055,\n "searches": "[ …1 recherche web… ]",\n'
+             ' "calls": 2, "prompt_tokens": …,\n "completion_tokens": …,\n "duration_s": …, "inference_s": …,\n "search_s": …}')
 tw, th = tsize(cache_txt, 13, family=3)
 cb = base("CACHE", "rectangle", cx0, ty, tw + 30, th + 24, backgroundColor=YELLOW, strokeColor="#9a9a9a")
 ct = text_el("CACHE_tx", cache_txt, cx0 + 15, ty + 12, 13, container="CACHE", align="left", family=3)
