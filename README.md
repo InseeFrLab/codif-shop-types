@@ -43,7 +43,10 @@ L'entrée est un fichier **Parquet** (sur le S3 ou en local), avec une colonne p
 contient :
 - `run.json` : l'entrée et les options du run ;
 - `<nom>_coded.parquet` : la sortie, avec les colonnes d'entrée (et leur type) plus les colonnes de codage ;
-- `cache/` : les résultats du LLM, sauvegardés tous les 100 magasins, le temps du run (voir plus bas).
+- `cache/` : les résultats du LLM, sauvegardés tous les 100 magasins, le temps du run (voir plus bas) ;
+- `metrics.json` : ce que le run a consommé (temps réel, appels au modèle, tokens du prompt et de la
+  réponse, recherches, durée moyenne, médiane et 90e centile par magasin), cumulé sur ses reprises.
+  Chaque ligne de la sortie garde aussi ses propres mesures (`llm_calls`, `llm_*_tokens`, `llm_*_s`).
 
 ```bash
 S3=s3://projet-budget-famille/data/shop-types-classification

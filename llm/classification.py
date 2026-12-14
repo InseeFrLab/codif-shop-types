@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import time
 import unicodedata
 from pathlib import Path
 from string import Template
@@ -129,6 +130,16 @@ def normalize_confidence(value) -> str:
     return text if text in CONFIANCES else ""
 
 
+def copy_stats(result: dict, stats: dict, start: float) -> None:
+    """Recopie dans `result` la consommation cumulée par run_agent (appels, tokens, temps)
+    et la durée totale depuis `start` (time.monotonic()). Durées arrondies à 0,01 s."""
+    for key in ("calls", "tokens", "prompt_tokens", "completion_tokens"):
+        result[key] = stats.get(key, 0)
+    for key in ("inference_s", "search_s"):
+        result[key] = round(stats.get(key, 0.0), 2)
+    result["duration_s"] = round(time.monotonic() - start, 2)
+
+
 def classify_with_llm(
     label: str, city: str, nomenclature: dict[str, str], provider: str | None = None,
     websearch: bool = True, exemples: dict[str, list[str]] | None = None, force_search: bool = False,
@@ -139,7 +150,10 @@ def classify_with_llm(
       - code, confidence, justification : le résultat (code None en cas d'échec ; confidence =
                               haute/moyenne/basse, "" si le modèle ne l'a pas donnée) ;
       - searches            : détail des recherches web lancées (liste vide si aucune) ;
-      - calls, tokens       : nombre d'appels au modèle et tokens consommés ;
+      - calls, tokens       : nombre d'appels au modèle et tokens consommés (total), dont
+                              prompt_tokens (prompt) et completion_tokens (réponse) ;
+      - duration_s          : durée totale du classement, en secondes, dont inference_s (attente
+                              du modèle) et search_s (attente des recherches web) ;
       - model, provider     : modèle LLM et fournisseur de recherche utilisés ;
       - error, raw_answer   : message d'erreur et réponse brute du modèle en cas d'échec.
     """
@@ -150,12 +164,18 @@ def classify_with_llm(
         "searches": [],
         "calls": 0,
         "tokens": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "duration_s": 0.0,
+        "inference_s": 0.0,
+        "search_s": 0.0,
         "model": os.getenv("LLM_LAB_MODEL", ""),
         "provider": provider or "",
         "error": None,
         "raw_answer": None,
     }
     stats: dict = {}
+    start = time.monotonic()
     try:
         force_search = force_search and websearch  # sans outil, pas de recherche à imposer
         prompt = build_prompt(label, city, nomenclature, exemples, force_search)
@@ -165,11 +185,11 @@ def classify_with_llm(
         )
     except Exception as e:  # réseau, clé invalide, fournisseur de recherche, etc.
         result["error"] = f"{type(e).__name__}: {e}"
-        result["calls"], result["tokens"] = stats.get("calls", 0), stats.get("tokens", 0)
+        copy_stats(result, stats, start)
         return result
 
+    copy_stats(result, stats, start)
     result["searches"] = searches
-    result["calls"], result["tokens"] = stats.get("calls", 0), stats.get("tokens", 0)
     result["raw_answer"] = answer
     try:
         parsed = parse_answer(answer, nomenclature)

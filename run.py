@@ -13,7 +13,8 @@ PRINCIPE
          Parquet du dossier du run (voir common/run_cache.py). La nomenclature est lue sur le S3,
          une fois par run.
     Chaque run a un identifiant (run_JJMMAAAA_HHMM_SS_xxxx) et un dossier <runs-dir>/<run_id>/ :
-    run.json (paramètres), cache/ (checkpoints) et <nom>_coded.parquet (sortie). Le Parquet de
+    run.json (paramètres), cache/ (checkpoints), metrics.json (temps et tokens consommés, cumulés sur
+    les sessions du run) et <nom>_coded.parquet (sortie). Le Parquet de
     sortie reprend toutes les colonnes d'entrée (avec leur type), plus les colonnes ci-dessous.
     Un run complet (aucune ligne en attente ni en erreur) supprime son cache, qui fait alors doublon
     avec la sortie. Sinon, le cache est gardé et le run se reprend avec --resume <run_id>.
@@ -28,6 +29,11 @@ COLONNES AJOUTÉES
     llm_model, llm_search_provider
     llm_websearch            true/false : le modèle a-t-il cherché sur le web ?
     llm_search_count, llm_queries, llm_justification, llm_tokens
+    llm_calls                nombre d'appels au modèle pour ce couple
+    llm_prompt_tokens, llm_completion_tokens   tokens du prompt et de la réponse (llm_tokens = total)
+    llm_duration_s           durée totale du classement du couple, en secondes, dont
+    llm_inference_s          l'attente du modèle (file d'attente de llm.lab comprise) et
+    llm_search_s             l'attente des recherches web
     llm_confidence           haute | moyenne | basse : confiance déclarée par le modèle (basse = à relire)
     error                    message d'erreur si le LLM a échoué
     coherence_codes          codes divergents du groupe de libellés équivalents (ex. 129,323), vide si
@@ -56,6 +62,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from datetime import datetime, timezone
 from pathlib import Path
 
 import duckdb
@@ -63,7 +70,8 @@ import duckdb
 import rules
 from common.coherence import colonne_coherence, groupes_divergents, resume
 from common.paths import DATA_DIR
-from common.run_cache import RunCache, delete_cache, has_cache, is_s3, load_cache, new_run_id, read_run_info, write_run_info
+from common.run_cache import (RunCache, delete_cache, has_cache, is_s3, load_cache, new_run_id, read_metrics, read_run_info,
+                              write_metrics, write_run_info)
 from common.s3 import S3_DIR, connect
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
 from llm.classification import DEFAULT_NOMENCLATURE, classify_with_llm, load_examples, load_nomenclature
@@ -72,8 +80,13 @@ ADDED_COLUMNS = [
     "code", "store_type", "method",
     "regex_status", "regex_rules", "regex_tier", "regex_candidate_codes",
     "llm_model", "llm_search_provider", "llm_websearch", "llm_search_count", "llm_queries",
-    "llm_justification", "llm_confidence", "llm_tokens", "error", "coherence_codes", "trace_json",
+    "llm_justification", "llm_confidence", "llm_tokens",
+    "llm_calls", "llm_prompt_tokens", "llm_completion_tokens", "llm_duration_s", "llm_inference_s", "llm_search_s",
+    "error", "coherence_codes", "trace_json",
 ]
+# Colonnes ajoutées typées (les autres sont du texte) ; vides -> null
+INT_COLUMNS = ("llm_search_count", "llm_tokens", "llm_calls", "llm_prompt_tokens", "llm_completion_tokens")
+FLOAT_COLUMNS = ("llm_duration_s", "llm_inference_s", "llm_search_s")
 # Options fixées à la création du run (enregistrées dans run.json, interdites avec --resume).
 RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DEFAULT_NOMENCLATURE,
                "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False}
@@ -106,13 +119,15 @@ def write_parquet_output(con, input_path: str, output: str, added_rows: list[dic
     """
     def typed(values: dict) -> dict:
         out = {k: (v if v != "" else None) for k, v in values.items()}
-        for k in ("llm_search_count", "llm_tokens"):
+        for k in INT_COLUMNS:
             out[k] = int(out[k]) if out[k] is not None else None
+        for k in FLOAT_COLUMNS:
+            out[k] = float(out[k]) if out[k] is not None else None
         out["llm_websearch"] = {"true": True, "false": False}.get(out["llm_websearch"])
         return out
 
     columns = {c: "VARCHAR" for c in added_rows[0]}
-    columns.update(llm_search_count="INTEGER", llm_tokens="INTEGER", llm_websearch="BOOLEAN")
+    columns.update({c: "INTEGER" for c in INT_COLUMNS}, **{c: "DOUBLE" for c in FLOAT_COLUMNS}, llm_websearch="BOOLEAN")
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl", encoding="utf-8", delete=False) as tmp:
         for i, values in enumerate(added_rows):
             tmp.write(json.dumps({"__row": i, **typed(values)}, ensure_ascii=False) + "\n")
@@ -157,25 +172,19 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
     HEARTBEAT secondes (avancement, appels en cours, estimation de la fin).
     """
     HEARTBEAT = 30
-
-    def timed_call(label, city):
-        start = time.monotonic()
-        result = classify_with_llm(label, city, nomenclature, provider, websearch=websearch, exemples=exemples,
-                                   force_search=force_search)
-        return result, time.monotonic() - start
-
     results: dict[tuple[str, str], dict] = {}
     n_errors = 0
     t0 = last_log = time.monotonic()
     executor = ThreadPoolExecutor(max_workers=workers)
-    futures = {executor.submit(timed_call, label, city): (label, city) for label, city in keys}
+    futures = {executor.submit(classify_with_llm, label, city, nomenclature, provider, websearch=websearch,
+                               exemples=exemples, force_search=force_search): (label, city) for label, city in keys}
     pending = set(futures)
     try:
         while pending:
             finished, pending = wait(pending, timeout=HEARTBEAT, return_when=FIRST_COMPLETED)
             for future in finished:
                 key = futures[future]
-                result, seconds = future.result()  # classify_with_llm ne lève pas d'exception
+                result = future.result()  # classify_with_llm ne lève pas d'exception
                 result["provider"] = provider if websearch else "none"
                 results[key] = result
                 if result["error"]:
@@ -185,7 +194,7 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
                 status = (f"{result['code']} ({result.get('confidence') or '?'})" if result["code"]
                           else f"ERREUR ({result['error']})")
                 web = f"{len(result['searches'])} recherche(s)" if result["searches"] else "sans recherche"
-                log(f"[LLM {len(results)}/{len(keys)}] {key[0]!r} ({key[1]!r}) -> {status} ; {web} ; {duration(seconds)}")
+                log(f"[LLM {len(results)}/{len(keys)}] {key[0]!r} ({key[1]!r}) -> {status} ; {web} ; {duration(result['duration_s'])}")
             now = time.monotonic()
             if pending and now - last_log >= HEARTBEAT:
                 elapsed = now - t0
@@ -231,6 +240,10 @@ def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, s
     values["llm_justification"] = llm["justification"]
     values["llm_confidence"] = llm.get("confidence", "")  # absent des anciennes entrées du cache
     values["llm_tokens"] = llm["tokens"]
+    for column, field in (("llm_calls", "calls"), ("llm_prompt_tokens", "prompt_tokens"),
+                          ("llm_completion_tokens", "completion_tokens"), ("llm_duration_s", "duration_s"),
+                          ("llm_inference_s", "inference_s"), ("llm_search_s", "search_s")):
+        values[column] = llm.get(field)  # None (case vide) pour les entrées du cache plus anciennes que ces champs
     values["trace_json"] = json.dumps(llm["searches"], ensure_ascii=False)
     if llm["error"]:
         values["method"] = "error"
@@ -240,6 +253,63 @@ def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, s
         values["code"] = llm["code"]
         values["store_type"] = nomenclature.get(llm["code"], "")
     return values
+
+
+# --------------------------------------------------------------------------------------
+# Consommation du run (metrics.json)
+# --------------------------------------------------------------------------------------
+def build_metrics(previous: dict | None, run_id: str, model: str, workers: int, started_at: str, ended_at: str,
+                  wall_s: float, new_results: dict, all_results: dict) -> dict:
+    """Contenu de metrics.json : un dictionnaire plat.
+
+    Les compteurs (temps réel, couples, appels, recherches, tokens) portent sur les appels de cette
+    session (new_results, erreurs comprises), ajoutés à ceux des sessions précédentes (previous, None
+    pour la 1re). Les statistiques par couple portent sur tous les couples codés par le LLM
+    (all_results, cache compris) qui ont des mesures.
+    """
+    prev = previous or {}
+    attempts = list(new_results.values())
+    searches = [s for r in attempts for s in r["searches"]]
+
+    def add(key: str, value):
+        return (prev.get(key) or 0) + value
+
+    def session_sum(field: str) -> int:
+        return sum(r.get(field) or 0 for r in attempts)
+
+    metrics = {
+        "run_id": run_id, "model": model, "workers": workers,
+        "sessions": add("sessions", 1),
+        "started_at": prev.get("started_at") or started_at, "ended_at": ended_at,
+        "llm_wall_s": round(add("llm_wall_s", wall_s), 1),
+        "couples_called": add("couples_called", len(attempts)),
+        "couples_error": add("couples_error", sum(1 for r in attempts if r["error"])),
+        "model_calls": add("model_calls", session_sum("calls")),
+        "searches": add("searches", len(searches)),
+        "search_credits": add("search_credits", sum(s.get("credits") or 0 for s in searches)),
+        "prompt_tokens": add("prompt_tokens", session_sum("prompt_tokens")),
+        "completion_tokens": add("completion_tokens", session_sum("completion_tokens")),
+        "total_tokens": add("total_tokens", session_sum("tokens")),
+    }
+    metrics["couples_per_min"] = round(60 * metrics["couples_called"] / metrics["llm_wall_s"], 1) if metrics["llm_wall_s"] else 0.0
+
+    measured = [r for r in all_results.values() if not r["error"] and r.get("duration_s") is not None]
+    durations = sorted(r["duration_s"] for r in measured)
+
+    def mean(field: str) -> float:
+        return round(sum(r.get(field) or 0 for r in measured) / len(measured), 2) if measured else 0.0
+
+    n = len(durations)
+    metrics.update({
+        "couples_measured": n,
+        "duration_mean_s": mean("duration_s"),
+        "duration_median_s": round((durations[(n - 1) // 2] + durations[n // 2]) / 2, 2) if n else 0.0,
+        "duration_p90_s": durations[max(0, -(-9 * n // 10) - 1)] if n else 0.0,  # rang ceil(0,9 n)
+        "inference_mean_s": mean("inference_s"),
+        "search_mean_s": mean("search_s"),
+        "tokens_mean": round(sum(r.get("tokens") or 0 for r in measured) / n) if n else 0,
+    })
+    return metrics
 
 
 def main() -> int:
@@ -359,6 +429,7 @@ def main() -> int:
 
     # 4. Passe LLM ; les lignes du cache local pas encore exportées partent au prochain checkpoint
     llm_results = dict(cache)
+    new_results: dict = {}
     run_cache = RunCache(con, run_dir, local_cache, buffer=not_exported)
     try:
         if will_call:
@@ -369,8 +440,11 @@ def main() -> int:
                 search = f"{mode}, fournisseur : {provider}"
             log(f"  appels LLM : {len(to_call)} ({search}, {args.workers} en parallèle) ; "
                 f"un suivi s'affiche au moins toutes les 30 s")
-            llm_results.update(run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
-                                            websearch=websearch, exemples=exemples, force_search=force_search))
+            started_at, t_pass = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic()
+            new_results = run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
+                                       websearch=websearch, exemples=exemples, force_search=force_search)
+            wall_s = time.monotonic() - t_pass
+            llm_results.update(new_results)
     finally:
         run_cache.flush()
         run_cache.close()
@@ -397,6 +471,21 @@ def main() -> int:
         print(f"  cohérence : {len(divergents)} groupe(s) de libellés équivalents aux codes différents "
               f"(colonne coherence_codes) :", file=sys.stderr)
         print("\n".join(resume(divergents, 10)), file=sys.stderr)
+
+    # 5 bis. Consommation (temps, tokens), cumulée sur les sessions du run, dans metrics.json
+    if will_call:
+        ended_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        session = build_metrics(None, run_id, model, args.workers, started_at, ended_at, wall_s, new_results, new_results)
+        print(f"  consommation de la session : {session['couples_called']} couple(s), {session['model_calls']} appel(s) "
+              f"au modèle, {session['total_tokens']} tokens (prompt {session['prompt_tokens']}, réponse "
+              f"{session['completion_tokens']}), durée médiane {session['duration_median_s']} s par couple, "
+              f"{session['couples_per_min']} couples/min", file=sys.stderr)
+        try:
+            path = write_metrics(con, run_dir, build_metrics(read_metrics(con, run_dir), run_id, model, args.workers,
+                                                             started_at, ended_at, wall_s, new_results, llm_results))
+            print(f"  consommation du run (toutes sessions) : {path}", file=sys.stderr)
+        except Exception as e:  # S3 injoignable… : la consommation par couple reste dans la sortie
+            log(f"  ATTENTION : metrics.json non écrit ({type(e).__name__}: {e})")
 
     # 6. Fin du run : complet -> le cache fait doublon avec la sortie et est supprimé ; sinon il est gardé
     n_pending, n_error = method_counts["pending"], method_counts["error"]

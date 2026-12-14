@@ -3,6 +3,8 @@ run_cache.py : sauvegarde des résultats LLM d'un run de run.py, pour reprendre 
 
 DOSSIER D'UN RUN : <runs-dir>/<run_id>/ (sur le S3 par défaut, ou dans un dossier local)
     run.json              paramètres du run (entrée, options) et complete = true/false
+    metrics.json          consommation du run (temps, tokens, appels), cumulée sur ses sessions
+                          (run.py, build_metrics) ; réécrit à la fin de chaque session qui appelle le LLM
     cache/part-*.parquet  checkpoints : un fichier tous les CHECKPOINT_SIZE résultats LLM ; ensemble,
                           ils forment un Parquet partitionné (lecture : read_parquet('.../cache/*.parquet'))
     <nom>_coded.parquet   sortie finale (écrite par run.py)
@@ -31,7 +33,11 @@ CACHE_COLUMNS = {
     "label": "VARCHAR", "city": "VARCHAR", "code": "VARCHAR", "confidence": "VARCHAR",
     "justification": "VARCHAR", "model": "VARCHAR", "provider": "VARCHAR", "tokens": "INTEGER",
     "searches": "VARCHAR",  # détail des recherches web, en JSON
+    # Consommation (absente des caches écrits avant leur ajout : lue comme None)
+    "calls": "INTEGER", "prompt_tokens": "INTEGER", "completion_tokens": "INTEGER",
+    "duration_s": "DOUBLE", "inference_s": "DOUBLE", "search_s": "DOUBLE",
 }
+CONSUMPTION_FIELDS = ("calls", "prompt_tokens", "completion_tokens", "duration_s", "inference_s", "search_s")
 
 
 def log(msg: str) -> None:
@@ -76,6 +82,28 @@ def read_run_info(con, run_dir: str) -> dict:
 
 
 # --------------------------------------------------------------------------------------
+# metrics.json (dictionnaire plat, écrit comme run.json)
+# --------------------------------------------------------------------------------------
+def write_metrics(con, run_dir: str, metrics: dict) -> str:
+    path = f"{run_dir}/metrics.json"
+    if not is_s3(run_dir):
+        Path(run_dir).mkdir(parents=True, exist_ok=True)
+    con.execute(f"COPY (SELECT unnest(?)) TO '{path}' (FORMAT json)", [metrics])
+    return path
+
+
+def read_metrics(con, run_dir: str) -> dict | None:
+    """metrics.json d'un run, ou None s'il n'existe pas (run sans appel LLM, ou antérieur au fichier)."""
+    path = f"{run_dir}/metrics.json"
+    if not exists(con, path):
+        return None
+    cur = con.execute("SELECT * FROM read_json(?)", [path])
+    metrics = dict(zip([d[0] for d in cur.description], cur.fetchone()))
+    # read_json reconnaît les dates ISO (started_at, ended_at) : on les garde en texte, comme à l'écriture
+    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in metrics.items()}
+
+
+# --------------------------------------------------------------------------------------
 # Lignes du cache
 # --------------------------------------------------------------------------------------
 def to_row(key: tuple[str, str], result: dict) -> dict:
@@ -86,6 +114,7 @@ def to_row(key: tuple[str, str], result: dict) -> dict:
         "model": result.get("model") or "", "provider": result.get("provider") or "",
         "tokens": int(result.get("tokens") or 0),
         "searches": json.dumps(result.get("searches") or [], ensure_ascii=False),
+        **{k: result.get(k) for k in CONSUMPTION_FIELDS},
     }
 
 
@@ -96,6 +125,7 @@ def from_row(row: dict) -> tuple[tuple[str, str], dict]:
         "code": row["code"], "confidence": row["confidence"] or "", "justification": row["justification"] or "",
         "searches": json.loads(row["searches"] or "[]"), "tokens": row["tokens"] or 0,
         "model": row["model"] or "", "provider": row["provider"] or "", "error": None, "raw_answer": None,
+        **{k: row.get(k) for k in CONSUMPTION_FIELDS},  # None dans un cache plus ancien que ces champs
     }
 
 
@@ -108,7 +138,7 @@ def write_part(con, rows: list[dict], cache_dir: str) -> str:
     con.execute(f"CREATE OR REPLACE TEMP TABLE _part ({columns})")
     try:
         con.executemany(f"INSERT INTO _part VALUES ({', '.join('?' * len(CACHE_COLUMNS))})",
-                        [[r[c] for c in CACHE_COLUMNS] for r in rows])
+                        [[r.get(c) for c in CACHE_COLUMNS] for r in rows])  # get : lignes JSONL anciennes
         con.execute(f"COPY _part TO '{path}' (FORMAT parquet)")
     finally:
         con.execute("DROP TABLE IF EXISTS _part")
@@ -135,7 +165,8 @@ def load_cache(con, run_dir: str, local_path: Path) -> tuple[dict[tuple[str, str
     parts = list_files(con, f"{run_dir}/cache/*.parquet")
     exported = []
     if parts:
-        cur = con.execute(f"SELECT {', '.join(CACHE_COLUMNS)} FROM read_parquet(?, union_by_name = true)", [parts])
+        # SELECT * : les checkpoints anciens n'ont pas toutes les colonnes de CACHE_COLUMNS
+        cur = con.execute("SELECT * FROM read_parquet(?, union_by_name = true)", [parts])
         names = [d[0] for d in cur.description]
         exported = [dict(zip(names, r)) for r in cur.fetchall()]
     cache = dict(from_row(r) for r in exported)

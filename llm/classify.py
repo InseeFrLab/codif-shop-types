@@ -7,7 +7,8 @@ PRINCIPE
     peut chercher sur le web (outil web_search, voir websearch.py) puis répond
     par un objet JSON {"code": ..., "justification": ...}. On vérifie que le
     code existe dans la nomenclature, on ajoute au résultat si une recherche web
-    a été lancée (champ "recherche_web") et on l'affiche.
+    a été lancée (champ "recherche_web") et ce que l'appel a consommé (champ
+    "consommation" : appels au modèle, tokens, durées), et on l'affiche.
 
 STRUCTURE DU FICHIER
     - load_nomenclature, build_prompt, parse_answer : voir classification.py
@@ -31,8 +32,10 @@ UTILISATION
 import argparse
 import json
 import sys
+import time
 
-from llm.classification import DEFAULT_NOMENCLATURE, build_prompt, load_examples, load_nomenclature, parse_answer
+from llm.classification import (DEFAULT_NOMENCLATURE, build_prompt, copy_stats, load_examples, load_nomenclature,
+                                parse_answer)
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
 from llm.websearch import run_agent
 
@@ -73,8 +76,11 @@ def main() -> int:
 
     nomenclature = load_nomenclature(args.nomenclature)
     prompt = build_prompt(args.libelle, args.city, nomenclature, load_examples(args.nomenclature), args.force_search)
+    stats: dict = {}
+    start = time.monotonic()
     try:
-        answer, searches = run_agent([{"role": "user", "content": prompt}], provider, force_search=args.force_search)
+        answer, searches = run_agent([{"role": "user", "content": prompt}], provider, stats=stats,
+                                     force_search=args.force_search)
     except RuntimeError as e:  # ex. clé llm.lab absente du .env
         print(f"Erreur : {e}", file=sys.stderr)
         return 1
@@ -93,6 +99,14 @@ def main() -> int:
         "obligatoire": args.force_search,
         "lancee": bool(searches),
         "recherches": searches,
+    }
+    consommation: dict = {}
+    copy_stats(consommation, stats, start)
+    result["consommation"] = {
+        "appels_modele": consommation["calls"], "tokens": consommation["tokens"],
+        "tokens_prompt": consommation["prompt_tokens"], "tokens_reponse": consommation["completion_tokens"],
+        "duree_s": consommation["duration_s"], "inference_s": consommation["inference_s"],
+        "recherche_s": consommation["search_s"],
     }
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
