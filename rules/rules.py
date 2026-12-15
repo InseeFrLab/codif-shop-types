@@ -218,7 +218,9 @@ add("114", X("DIA", "UTILE", "ATAC", "ALIMENTATION", r"ALIMENTATION GENERALE"), 
 add("114", W("SUPERETTES?", r"EPICERIE", "EPICIER", r"MAGASIN (?:D )?ALIMENT(?:AIRE|ATION)", "COMMERCE ALIMENTAIRE", "COMMERCE EPICERIE",
              r"ALIMENTATION GENERALE", r"MAGASIN (?:DE )?BIO", "MARCHAND BIO", "MAGASIN DIETETIQUE", "BOUTIQUE BIO"),
     ref="Supérette(s), Epicerie (asiatique/bio/chinoise/exotique/générale/sociale/solidaire), Epicier, Magasin alimentaire, Magasin bio, Marchand bio...")
-add("114", W("DOUKA"), 1, "B", ref="ext. (petite épicerie à Mayotte)")
+
+# --- 115 Douka
+add("115", W("DOUKA"), 0, "B", ref="ext. (petite épicerie à Mayotte ; niveau 0 : 'SUPERETTE DOUKA' -> 115, pas 114)")
 
 # --- 121 Boulangerie, pâtisserie, chocolaterie
 add("121", W("BOULANGERIES?", "ARTISAN BOULANGER", "PATISSERIES?", "PATISSIER", r"CHOCOLAT(?:ERIE|IER)", r"CONFISE(?:RIE|UR)",
