@@ -54,6 +54,7 @@ uv run run.py $S3/samples/<échantillon>.parquet --dry-run    # comptes et appel
 uv run run.py $S3/samples/<échantillon>.parquet              # nouveau run -> $S3/runs/<identifiant>/
 uv run run.py --resume <identifiant>                          # reprendre un run interrompu
 uv run run.py data/shops.parquet --limit 5 --runs-dir data/runs   # essai local, au plus 5 appels LLM
+uv run run.py $S3/<fichier>.parquet --cache <identifiant> <identifiant>   # reprend ce que ces runs ont codé (voir plus bas)
 ```
 
 | Option | Effet |
@@ -70,6 +71,9 @@ uv run run.py data/shops.parquet --limit 5 --runs-dir data/runs   # essai local,
 | `--search-provider` | `searxng` ou `serper` (défaut : `SEARCH_PROVIDER`, sinon `searxng`) |
 | `--force-search` / `--no-force-search` | Au moins une recherche web par libellé (**défaut**), ou décision laissée au modèle |
 | `--no-websearch` | Le modèle répond sans outil de recherche (aucun crédit Serper consommé) |
+| `--cache X [X …]` | Sorties de runs précédents, données par l'identifiant du run (cherché dans `--runs-dir`) ou par le chemin du fichier `*_coded.parquet` (S3 ou local, jokers permis entre guillemets) : leurs prédictions sont reprises avant la regex et le LLM (voir plus bas) |
+| `--cache-methods regex llm` | Méthodes des lignes reprises du cache (défaut : `llm` seulement) |
+| `--cache-websearch` | Ne reprend du cache que les réponses du LLM qui ont fait une recherche web |
 
 Avec `--resume`, seules les options `--workers`, `--limit`, `--dry-run`, `--no-llm` et `--runs-dir`
 sont permises : les autres sont fixées à la création du run.
@@ -96,7 +100,39 @@ La reprise relit le cache (S3 et local), ne rappelle le LLM que pour les magasin
 échecs, puis réécrit la sortie. Quand toutes les lignes ont un code (aucune en attente ni en erreur),
 le cache est supprimé : il fait alors doublon avec la sortie. La suppression sur le S3 passe par la
 commande `aws`, installée sur le SSP Cloud. Un nouveau run ne réutilise jamais le cache d'un autre
-run.
+run : pour reprendre des prédictions déjà faites, voir la section suivante.
+
+### Réutiliser les sorties de runs précédents : `--cache`
+
+Pour ne pas reclasser des magasins déjà codés, on donne à `run.py` les sorties de runs précédents,
+à la suite de `--cache`, séparées par des espaces. Chacune est soit l'**identifiant du run**
+(`run_JJMMAAAA_HHMM_SS_xxxx`, cherché dans `--runs-dir`, donc `$S3/runs` par défaut), soit le
+**chemin d'un fichier** `<nom>_coded.parquet`, soit un **motif** entre guillemets :
+
+```bash
+uv run run.py $S3/<fichier>.parquet --cache <identifiant1> <identifiant2>                     # réponses du LLM de ces runs
+uv run run.py $S3/<fichier>.parquet --cache "$S3/runs/*/*_coded.parquet" --cache-websearch  # tous les runs, avec recherche web seulement
+uv run run.py $S3/<fichier>.parquet --cache <identifiant> <chemin> --cache-methods regex llm # tout ce qui a un code
+```
+
+Le fichier d'entrée se met avant `--cache` (sinon il serait pris pour un élément de la liste), et
+toute la liste va dans un seul `--cache`. Un run interrompu avant d'avoir écrit sa sortie doit
+d'abord être repris.
+
+- Chaque couple (libellé, commune) de l'entrée est d'abord cherché dans ces fichiers. S'il y est, la
+  ligne reprend la prédiction telle quelle (code, méthode, justification, recherches…) et ne passe ni
+  par la regex ni par le LLM. La colonne `cache_source` donne le fichier d'origine, c'est-à-dire la
+  sortie du run qui a vraiment produit la prédiction, même si elle a été reprise plusieurs fois de
+  cache en cache ; elle est vide pour les lignes codées par le run.
+- Par défaut, seules les réponses du LLM sont reprises : les lignes codées par regex repassent par
+  les règles actuelles. Les lignes sans code (`error`, `pending`) et celles dont le code n'existe pas
+  dans la nomenclature ne sont jamais reprises.
+- Si un couple est dans plusieurs fichiers, la prédiction la plus récente gagne. Sa date est celle du
+  run qui l'a produite (lue dans le nom du dossier de son fichier d'origine), et non celle du run qui
+  l'a recopiée : une prédiction ancienne reprise par un run récent ne passe pas devant une prédiction
+  plus récente. Pour un fichier rangé hors d'un dossier de run, c'est sa date de modification.
+- Identifiants et jokers sont résolus au lancement, et la liste des fichiers est enregistrée dans `run.json` :
+  une reprise (`--resume`) relit exactement les mêmes fichiers.
 
 ## Annoter un fichier codé : `annotation.app`
 

@@ -19,6 +19,7 @@ run est complet, le cache fait doublon et run.py le supprime (delete_cache).
 
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -44,9 +45,18 @@ def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
+RUN_ID = re.compile(r"^run_\d{8}_\d{4}_\d{2}(?:_[0-9a-f]{4})?$")  # nom d'un dossier de run
+
+
 def new_run_id() -> str:
     """run_JJMMAAAA_HHMM_SS_xxxx : le suffixe aléatoire sépare deux runs lancés dans la même seconde."""
     return f"run_{datetime.now():%d%m%Y_%H%M_%S}_{secrets.token_hex(2)}"
+
+
+def date_run(run_id: str) -> str | None:
+    """run_04122026_1512_18_8d88 -> '2026-12-04 15:12:18' (triable) ; None si ce n'est pas un identifiant de run."""
+    m = re.match(r"run_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})_(\d{2})", run_id)
+    return f"{m[3]}-{m[2]}-{m[1]} {m[4]}:{m[5]}:{m[6]}" if m else None
 
 
 def is_s3(path: str) -> bool:

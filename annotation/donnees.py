@@ -27,14 +27,13 @@ from urllib.parse import urlsplit
 
 from common.coherence import cle as cle_coherence
 from common.paths import ROOT
-from common.run_cache import exists, is_s3, list_files, read_run_info
+from common.run_cache import RUN_ID, date_run, exists, is_s3, list_files, read_run_info
 from common.s3 import read_bytes
 from llm.classification import DEFAULT_NOMENCLATURE, load_examples, load_nomenclature
 from rules.rules import REGLES, coder, normaliser
 from run import ADDED_COLUMNS, RUN_OPTIONS
 
 BUCKET = "s3://projet-budget-famille/"
-RUN_ID = re.compile(r"^run_\d{8}_\d{4}_\d{2}(?:_[0-9a-f]{4})?$")
 # Frontières floues connues de la nomenclature (docs/methodologie.qmd, « Limites connues »).
 FRONTIERES = {"313": "314", "314": "313", "239": "659", "659": "239", "114": "322", "322": "114"}
 NIVEAUX = {0: "composé prioritaire", 1: "mot spécifique", 2: "mot générique"}
@@ -177,12 +176,6 @@ def lister_runs(con, runs_dir: str) -> list[dict]:
                 "websearch": info.get("websearch"), "entree": info.get("input"),
             })
     return sorted(out, key=lambda r: (r["date"] or "", r["run_id"]), reverse=True)
-
-
-def date_run(run_id: str) -> str | None:
-    """run_04122026_1512_18_8d88 -> '2026-12-04 15:12:18' (triable)."""
-    m = re.match(r"run_(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})_(\d{2})", run_id)
-    return f"{m[3]}-{m[2]}-{m[1]} {m[4]}:{m[5]}:{m[6]}" if m else None
 
 
 # --------------------------------------------------------------------------------------

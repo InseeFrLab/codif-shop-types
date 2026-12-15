@@ -150,7 +150,7 @@ ap2 = ann("aP2", "À la main, à partir de la liste annotée (rules/rules.py). C
 arrow("D1P2", "D1", "r", "P2", "l", dashed=True)
 
 # ---------------------------------------------------------------- 2. Regex
-r1 = box("R1", "Règles regex", X_RX, max(bottom(ad1), bottom(ap2)) + 50, BLUE, w=200)
+r1 = box("R1", "Règles regex", X_RX, max(bottom(ad1) + 70, bottom(ap2) + 50), BLUE, w=200)
 a = ann("aR1", "Chaque libellé est comparé à environ 270 expressions régulières. Les règles qui ont décidé sont notées dans la colonne regex_rules.",
         X_RX + 220, r1["y"], 36)
 arrow("P2R1", "P2", "b", "R1", "t", dashed=True)
@@ -184,7 +184,7 @@ def nxt(*es):
 
 l1, t1 = llm_step("L1", "Couples à classer", LVIOLET,
                   "Une même enseigne dans une même commune n'est envoyée qu'une fois. Plusieurs couples sont traités en parallèle.", TOP)
-l2, t2 = llm_step("L2", "Déjà en cache ?", LVIOLET,
+l2, t2 = llm_step("L2", "Déjà dans le\ncache du run ?", LVIOLET,
                   "Seulement à la reprise d'un run interrompu (--resume) : les couples déjà classés par ce run sont relus dans son cache, sans nouvel appel au modèle.", nxt(l1, t1))
 l5, t5 = llm_step("L5", "Prompt", LVIOLET,
                   "Le prompt donne au modèle la nomenclature et ses exemples annotés, le libellé et la commune. Il demande un code, une justification et une confiance (haute, moyenne, basse) ; 99 si l'enseigne n'est que probable.", nxt(l2, t2))
@@ -208,8 +208,15 @@ arrow("R4L1", "R4", "r", "L1", "l", via=[(cx, cy(r4)), (cx, cy(l1))])
 i1 = box("I1", "Liste d'enseignes", X_IN, 0, GRAY, w=BW_IN)
 move(i1, y=cy(r1) - i1["height"] / 2)
 ai1 = ann("aI1", "Un fichier Parquet (sur le S3 ou en local, colonnes MAG_DEP et COM_DEP) : une ligne par magasin, avec son libellé et sa commune.",
-          X_IN, bottom(i1) + G, 54)
-d3 = box("D3", "Choix des exemples\n(une fois)", X_IN, bottom(ai1) + STEP, PREP, w=BW_IN, dashed=True)
+          X_IN, bottom(i1) + G, 26)
+# Cache (--cache) : sorties de runs précédents, consultées avant la regex
+k1 = box("K1", "Dans\n--cache ?", X_IN + BW_IN + 40, 0, LBLUE, shape="diamond")
+move(k1, y=cy(r1) - k1["height"] / 2)
+k3 = box("K3", "Oui : prédiction\nreprise", 0, bottom(k1) + 40, GREEN, w=190)
+move(k3, x=k1["x"] + k1["width"] / 2 - k3["width"] / 2)
+ak3 = ann("aK3", "--cache <runs ou fichiers de sortie> : un couple déjà codé reprend la prédiction la plus récente, sans regex ni LLM (colonne cache_source). Par défaut, réponses du LLM seulement.",
+          k3["x"], bottom(k3) + G, 24)
+d3 = box("D3", "Choix des exemples\n(une fois)", X_IN, max(bottom(ai1), bottom(ak3)) + STEP, PREP, w=BW_IN, dashed=True)
 ad3 = ann("aD3", "llm.nomenclature_exemples, lancé une seule fois : jusqu'à 10 enseignes annotées par code, ajoutées à la nomenclature brute de la BdF (nmcl_magasins.csv).",
           X_IN + BW_IN + 20, d3["y"], 27)
 i2 = box("I2", "Nomenclature\nenrichie", X_IN, max(bottom(d3), bottom(ad3)) + STEP, GRAY, w=BW_IN)
@@ -219,7 +226,9 @@ ai2 = ann("aI2", "nmcl_magasins_exemples.csv (S3) : les 76 codes, la plupart ave
 i3 = box("I3", ".env", X_IN, bottom(ai2) + STEP, GRAY, w=BW_IN)
 ai3 = ann("aI3", "Les réglages : clé d'API llm.lab, nom du modèle, moteur de recherche web utilisé.",
           X_IN, bottom(i3) + G, 54)
-arrow("I1R1", "I1", "r", "R1", "l")
+arrow("I1K1", "I1", "r", "K1", "l")
+arrow("K1R1", "K1", "r", "R1", "l", label="non")
+arrow("K1K3", "K1", "b", "K3", "t")
 arrow("D1D3", "D1", "l", "D3", "l", dashed=True, via=[(X_IN - 12, cy(d1)), (X_IN - 12, cy(d3))])
 arrow("D3I2", "D3", "b", "I2", "t", dashed=True)
 cx2 = cx + 30
@@ -247,23 +256,28 @@ content_bottom = max(bottom(e) for e in elements if e["type"] != "arrow")
 bus = content_bottom + 50
 arrow("R3O2", "R3", "l", "O2", "r", label="code posé par la regex : directement dans le fichier codé",
       via=[(X_RX - 12, cy(r3)), (X_RX - 12, bus), (X_OUT + W_OUT + 40, bus), (X_OUT + W_OUT + 40, cy(o2))], label_seg=2)
+arrow("K3O2", "K3", "r", "O2", "r", label="prédiction reprise du cache (--cache) : directement dans le fichier codé",
+      via=[(X_RX - 40, cy(k3)), (X_RX - 40, bus + 30), (X_OUT + W_OUT + 60, bus + 30), (X_OUT + W_OUT + 60, cy(o2) + 14)],
+      shift=(0, 0, 0, 14), label_seg=2)
 
 # ---------------------------------------------------------------- 5. Exemple de sortie
-ty = bus + 170
+ty = bus + 190
 cols = [("libelle", 220, False), ("city", 230, False), ("code", 70, True), ("store_type", 330, True),
-        ("method", 95, True), ("regex_rules", 130, True), ("llm_websearch", 135, True), ("llm_confidence", 140, True),
+        ("method", 95, True), ("cache_source", 270, True), ("regex_rules", 130, True), ("llm_websearch", 135, True), ("llm_confidence", 140, True),
         ("llm_justification", 330, True), ("coherence_codes", 150, True)]
 # (valeurs, exemple fictif ?) : lignes réelles d'abord, puis deux lignes fictives (en gris)
 rows = [
-    (["SUPER U", "ERQUY", "112", "Supermarchés, magasins multi-commerces", "regex", "112-01A", "", "", "", ""], False),
-    (["ELEPHANT BLEU", "COUDEKERQUE-BRANCHE", "641", "Service d'entretien, de réparation…", "regex", "641-03A", "", "", "", ""], False),
-    (["A KABOUL", "ALENCON", "411", "Restauration classique", "llm", "", "true", "haute", "A KABOUL est un restaurant…", ""], False),
-    (["VERGER DE VENDEE", "SAINT-GILLES-CROIX-DE-VIE", "323", "Vente du producteur", "llm", "", "true", "haute",
+    (["SUPER U", "ERQUY", "112", "Supermarchés, magasins multi-commerces", "regex", "", "112-01A", "", "", "", ""], False),
+    (["ELEPHANT BLEU", "COUDEKERQUE-BRANCHE", "641", "Service d'entretien, de réparation…", "regex", "", "641-03A", "", "", "", ""], False),
+    (["A KABOUL", "ALENCON", "411", "Restauration classique", "llm", "", "", "true", "haute", "A KABOUL est un restaurant…", ""], False),
+    (["VERGER DE VENDEE", "SAINT-GILLES-CROIX-DE-VIE", "323", "Vente du producteur", "llm", "", "", "true", "haute",
       "Les Vergers de Vendée est un producteur…", "129,323"], False),
-    (["LES VERGERS DE VENDEE", "OLONNE-SUR-MER", "129", "Autres commerces alimentaires spécialisés…", "llm", "", "true", "moyenne",
+    (["LES VERGERS DE VENDEE", "OLONNE-SUR-MER", "129", "Autres commerces alimentaires spécialisés…", "llm", "", "", "true", "moyenne",
       "…une enseigne de producteurs vendéens…", "129,323"], False),
-    (["ILLISIBLE", "", "99", "Commerce sans précision", "regex", "99-01A", "", "", "", ""], True),
-    (["NOUVELLE ENSEIGNE", "LYON", "", "", "pending", "", "", "", "", ""], True),
+    (["LE FOURNIL DE LA GARE", "VANNES", "121", "Boulangerie, pâtisserie, viennoiserie…", "llm", "runs/<identifiant>/…_coded.parquet", "",
+      "true", "haute", "Boulangerie artisanale à Vannes…", ""], True),
+    (["ILLISIBLE", "", "99", "Commerce sans précision", "regex", "", "99-01A", "", "", "", ""], True),
+    (["NOUVELLE ENSEIGNE", "LYON", "", "", "pending", "", "", "", "", "", ""], True),
 ]
 CELL_H, CELL_FS = 34, 14
 tx0 = X_IN
@@ -295,8 +309,10 @@ for j, (name, w, added) in enumerate(cols):
              color="#6a6a6a" if fictif else TXT)
     x += w
 table_bottom = ty + CELL_H * (len(rows) + 1)
-atab = ann("aTAB", "Lignes 1 à 5 : extraits réels de fichiers codés ; la colonne llm_confidence des lignes 3 à 5 est illustrative (extraits antérieurs à ce champ). Lignes 6 et 7 (en gris) : exemples fictifs d'un libellé qui n'est pas un magasin (codé 99) et d'une ligne pas encore traitée.\n"
+atab = ann("aTAB", "Lignes 1 à 5 : extraits réels de fichiers codés ; la colonne llm_confidence des lignes 3 à 5 est illustrative (extraits antérieurs à ce champ). Lignes 6 à 8 (en gris) : exemples fictifs d'une ligne reprise d'un run précédent avec --cache, d'un libellé qui n'est pas un magasin (codé 99) et d'une ligne pas encore traitée.\n"
     "« method » dit qui a posé le code : regex, llm, error (échec du LLM, retenté à la reprise) ou pending (pas encore traité, par exemple avec --limit ou --no-llm).\n"
+    "« cache_source » : vide pour les lignes codées par ce run. Ligne 6, le couple était déjà codé dans la sortie d'un run précédent donnée à --cache : la prédiction est reprise telle quelle, "
+    "sans regex ni LLM (method, justification, recherches… sont ceux du run d'origine), et cache_source donne la sortie du run qui l'a produite (l'origine, même si elle a été reprise plusieurs fois).\n"
     "« regex_rules » donne les règles regex qui ont décidé, au format code-numéro-tier : 112-01A = 1re règle du code 112, "
     "tier A (déduite de la liste annotée ; B = extension à relire). Vide si aucune règle ne reconnaît le libellé ; "
     "pour un libellé ambigu, elle liste les règles en conflit (ex. 413-04B,652-02A) et regex_candidate_codes les codes concernés.\n"
@@ -307,26 +323,27 @@ atab = ann("aTAB", "Lignes 1 à 5 : extraits réels de fichiers codés ; la colo
     "« llm_confidence » : confiance déclarée par le modèle (haute, moyenne, basse). Pour relire en priorité : les lignes « basse », les codes 99, "
     "puis les lignes où coherence_codes n'est pas vide.",
     tx0, table_bottom + 14, 150)
-# une ligne du cache
-cx0 = tx0 + table_w + 60
-text_el("CACHE_T", "Une ligne du cache", cx0, ty - 32, 14, align="left", color="#8a6d00")
+# une ligne du cache du run (sous le tableau, à droite des explications : la colonne cache_source élargit le tableau)
+cx0 = atab["x"] + atab["width"] + 60
+cy0 = table_bottom + 14 + 32
+text_el("CACHE_T", "Une ligne du cache du run", cx0, cy0 - 32, 14, align="left", color="#8a6d00")
 cache_txt = ('{"label": "A KABOUL",\n "city": "ALENCON",\n "code": "411",\n "confidence": "haute",\n "justification": "A KABOUL est un\n    restaurant situé à Alençon…",\n'
              ' "model": "…", "provider": "serper",\n "tokens": 4055,\n "searches": "[ …1 recherche web… ]",\n'
              ' "calls": 2, "prompt_tokens": …,\n "completion_tokens": …,\n "duration_s": …, "inference_s": …,\n "search_s": …}')
 tw, th = tsize(cache_txt, 13, family=3)
-cb = base("CACHE", "rectangle", cx0, ty, tw + 30, th + 24, backgroundColor=YELLOW, strokeColor="#9a9a9a")
-ct = text_el("CACHE_tx", cache_txt, cx0 + 15, ty + 12, 13, container="CACHE", align="left", family=3)
+cb = base("CACHE", "rectangle", cx0, cy0, tw + 30, th + 24, backgroundColor=YELLOW, strokeColor="#9a9a9a")
+ct = text_el("CACHE_tx", cache_txt, cx0 + 15, cy0 + 12, 13, container="CACHE", align="left", family=3)
 cb["boundElements"].append({"type": "text", "id": ct["id"]})
-doc_bottom = max(bottom(atab) + 10, ty + th + 24)
+doc_bottom = max(bottom(atab) + 10, cy0 + th + 24)
 
 # ---------------------------------------------------------------- Cadres, titres
 frames = []
 HB = 40  # hauteur des bandeaux de titre
-for key, title, x, w, y0, y1 in [("in", "1. Entrées et préparation", X_IN, W_IN, TOP - 75, bus - 25),
+for key, title, x, w, y0, y1 in [("in", "1. Entrées, cache et préparation", X_IN, W_IN, TOP - 75, bus - 25),
                                  ("rx", "2. Règles regex", X_RX, W_RX, TOP - 75, bus - 25),
                                  ("llm", "3. LLM + recherche web", X_LLM, W_LLM, TOP - 75, bus - 25),
                                  ("out", "4. Sorties", X_OUT, W_OUT, TOP - 75, bus - 25),
-                                 ("ex", "5. Ce qui sort, concrètement : le fichier codé et le cache", X_IN, X_OUT + W_OUT - X_IN, bus + 85, doc_bottom + 20)]:
+                                 ("ex", "5. Ce qui sort, concrètement : le fichier codé et le cache du run", X_IN, X_OUT + W_OUT - X_IN, bus + 105, doc_bottom + 20)]:
     if key == "ex":
         frames.append(base(f"F_{key}", "rectangle", x - 25, y0 - 45, w + 50, y1 - y0 + 45, strokeColor="#cccccc"))
         frames.append(base(f"B_{key}", "rectangle", x - 25, y0 - 45, w + 50, HB, strokeColor=NAVY, backgroundColor=NAVY))
