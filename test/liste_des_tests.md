@@ -1,0 +1,82 @@
+# Tests du pipeline : liste des tests à mettre en place
+
+Ces tests vérifient deux choses :
+
+- que l'environnement fonctionne : identifiants, accès au S3, à llm.lab, au modèle voulu et à l'API de recherche web Serper ;
+- que le pipeline produit des sorties correctes avec de vrais appels.
+
+Les vrais appels au LLM et à Serper consomment du crédit : leur nombre est plafonné (voir « Maîtrise du coût »). SearXNG n'est pas testé. Les tests qui font une recherche web passent par Serper, choisi explicitement avec `--search-provider serper`, quel que soit le réglage du `.env`.
+
+## Configuration (aucun appel réseau)
+
+1. **Les identifiants sont présents.** Ces variables existent et ne sont pas vides :
+
+   - `LLM_LAB_API_KEY` et `LLM_LAB_MODEL` ;
+   - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` et `AWS_ENDPOINT_URL` ;
+   - `SERPER_API_KEY`.
+
+   En cas d'échec, le message dit exactement laquelle manque.
+2. **Le fichier `.env` n'est pas suivi par git**, pour que la clé llm.lab ne soit jamais commitée.
+
+## S3
+
+3. **Le jeton est valide.** On liste le dossier du projet sur le bucket. Le jeton du SSP Cloud expire au bout de quelques heures : c'est la panne la plus fréquente.
+4. **La nomenclature se lit et elle est cohérente** (`nmcl_magasins_exemples.csv`, lue par défaut, et `nmcl_magasins.csv`) :
+
+   - environ 76 codes ;
+   - les colonnes attendues ;
+   - chaque code a son parent (par exemple, `111` a `11`, qui a `1`).
+5. **Les données d'entrée sont lisibles.** La liste des magasins à coder et au moins un échantillon existent, avec les colonnes du libellé et de la commune.
+6. **Écrire puis supprimer fonctionne.** On écrit un petit fichier dans un dossier de test du bucket, on le relit, puis on le supprime avec la commande `aws s3 rm`. C'est elle que le pipeline utilise pour effacer le cache d'un run terminé : il faut donc vérifier qu'elle est installée et qu'elle a les droits.
+7. **Le dossier des runs se liste.** La reprise (`--resume`), `--cache` avec des identifiants de run et l'application d'annotation en ont besoin.
+
+## llm.lab et le modèle
+
+8. **Le serveur répond et la clé est acceptée.** On demande la liste des modèles, ce qui ne consomme aucun token.
+9. **Le modèle voulu est disponible :** `LLM_LAB_MODEL` figure dans cette liste.
+10. **Un appel minimal répond.** Une question très courte reçoit une réponse avant le délai maximal (`LLM_LAB_TIMEOUT`), et la réponse renvoie bien le décompte des tokens.
+11. **Le modèle accepte l'appel d'outils obligatoire** (`tool_choice="required"`). Le pipeline force une recherche au premier appel : si llm.lab cesse d'accepter ce réglage, toutes les lignes envoyées au LLM tombent en erreur.
+
+## Serper
+
+12. **La clé est acceptée et une recherche donne des résultats.** On affiche le crédit restant, avec une alerte sous un seuil.
+13. **Les résultats ont la forme attendue :** un titre, une adresse et un extrait pour chacun. Ce sont eux qui alimentent la trace relue par les annotateurs.
+
+## Pipeline avec de vrais appels
+
+Le fichier de test du dépôt, `data/shops.parquet` (14 lignes), envoie 10 couples au LLM. Les tests 15 à 17 utilisent donc une entrée réduite : par exemple 4 lignes, dont 2 codées par la regex et 2 envoyées au LLM.
+
+14. **Une enseigne connue est bien classée.** On la classe avec recherche web, et on vérifie :
+
+    - qu'au moins une recherche a été faite ;
+    - que la réponse est un JSON valide, avec un code de la nomenclature, idéalement le code attendu ;
+    - que la confiance est valide (haute, moyenne ou basse) et que la justification n'est pas vide ;
+    - que les tokens et les durées sont remplis.
+15. **Un petit run complet réussit.** On lance `run.py` sur l'entrée réduite, en écrivant dans un dossier de test sur le S3 :
+
+    - la sortie est écrite, avec autant de lignes que l'entrée, dans le même ordre ;
+    - le run est marqué terminé, son cache est supprimé et `metrics.json` est présent ;
+    - la sortie est cohérente :
+      - chaque code est dans la nomenclature et son libellé est le bon ;
+      - une ligne codée par la regex n'a pas de colonnes `llm_*` ;
+      - une ligne codée par le LLM a fait une recherche et sa trace est lisible.
+16. **La reprise ne refait pas les appels déjà faits.** On lance un run avec `--limit 1`, puis on le reprend avec `--resume`. La reprise ne fait que les appels restants, ce que confirme `metrics.json`.
+17. **`--cache` évite les appels.** Un second run avec `--cache` sur le premier n'appelle pas le LLM pour les couples déjà codés. Leur colonne `cache_source` indique le fichier d'origine.
+
+## Maîtrise du coût
+
+18. **Plafonds globaux :** un nombre maximal d'appels au LLM et de recherches Serper par lancement des tests. Une fois le plafond atteint, les tests s'arrêtent au lieu de consommer.
+19. **Bilan de consommation** affiché à la fin : couples envoyés au LLM, tokens, recherches Serper et crédit Serper restant.
+20. **Lancement séparé :** les tests avec de vrais appels se lancent explicitement, à part des tests sans réseau, qui restent gratuits et peuvent tourner à chaque modification.
+21. **Nettoyage :** les tests suppriment leur dossier sur le S3 à la fin, même en cas d'échec.
+
+Estimation pour un lancement complet :
+
+- **LLM :** environ 5 couples (1 pour le test 14, 2 pour le test 15, 2 pour le test 16, aucun pour le test 17).
+- **Serper :** au moins une recherche par couple. Un couple peut en faire plusieurs, jusqu'à 5 tours d'appels d'outils, d'où environ 5 à 15 recherches, en comptant celle du test 12.
+
+## Points à décider
+
+- **Plafonds :** une proposition est de 10 couples envoyés au LLM et 20 recherches Serper par lancement.
+- **Dossier de test sur le S3 :** une proposition est un dossier `tests/` à côté de `runs/`, vidé à chaque lancement.
+- **Enseigne de référence du test 14 :** laquelle, et avec quel code attendu ?

@@ -3,6 +3,9 @@ run.py : point d'entrée. Code les enseignes d'un fichier Parquet dans la nomenc
 
 PRINCIPE
     Pour chaque ligne (libellé d'enseigne + commune) :
+      0. avec --cache, le couple (libellé, commune) est d'abord cherché dans des sorties de runs
+         précédents (common/output_cache.py) : s'il y est, la ligne reprend leur prédiction la plus
+         récente telle quelle et ne passe ni par la regex ni par le LLM ;
       1. les règles regex (rules.py) essaient de coder le libellé :
            - "code"       : le code est posé par la regex, sans LLM (y compris 99 quand le
                             libellé n'est pas une enseigne : A DOMICILE, VIREMENT...) ;
@@ -22,6 +25,8 @@ PRINCIPE
 COLONNES AJOUTÉES
     code, store_type         code de la nomenclature et son libellé
     method                   qui a posé le code : regex | llm | error (échec du LLM) | pending (pas traité)
+    cache_source             ligne reprise du cache (--cache) : sortie du run qui a produit la prédiction
+                             (l'origine, même après plusieurs reprises) ; vide si codée par ce run
     regex_status             résultat de la passe regex : code | ambigu | aucune
     regex_rules, regex_tier  règles gagnantes (ex. 412-03A) et leur tier (A = déduit de la liste annotée,
                              B = extension à relire)
@@ -49,6 +54,8 @@ UTILISATION
     uv run run.py $S3/samples/<échantillon>.parquet              # nouveau run -> $S3/runs/<run_id>/
     uv run run.py --resume <run_id>                               # reprend un run interrompu
     uv run run.py data/shops.parquet --limit 5 --runs-dir data/runs   # essai local, au plus 5 appels LLM
+    uv run run.py $S3/<fichier>.parquet --cache <run_id> <run_id>               # reprend les réponses LLM de ces runs
+    uv run run.py $S3/<fichier>.parquet --cache "$S3/runs/*/*_coded.parquet"   # … ou de tous les runs
 
 PRÉREQUIS pour les appels LLM : .env rempli (LLM_LAB_*), et fournisseur de recherche disponible
     (SearXNG lancé via ./common/setup_searxng.sh, ou SERPER_API_KEY renseignée).
@@ -68,6 +75,7 @@ from pathlib import Path
 import duckdb
 
 import rules
+from common import output_cache
 from common.coherence import colonne_coherence, groupes_divergents, resume
 from common.paths import DATA_DIR
 from common.run_cache import (RunCache, delete_cache, has_cache, is_s3, load_cache, new_run_id, read_metrics, read_run_info,
@@ -77,7 +85,7 @@ from common.search_providers import PROVIDERS, check_provider, resolve_provider
 from llm.classification import DEFAULT_NOMENCLATURE, classify_with_llm, load_examples, load_nomenclature
 
 ADDED_COLUMNS = [
-    "code", "store_type", "method",
+    "code", "store_type", "method", "cache_source",
     "regex_status", "regex_rules", "regex_tier", "regex_candidate_codes",
     "llm_model", "llm_search_provider", "llm_websearch", "llm_search_count", "llm_queries",
     "llm_justification", "llm_confidence", "llm_tokens",
@@ -89,7 +97,8 @@ INT_COLUMNS = ("llm_search_count", "llm_tokens", "llm_calls", "llm_prompt_tokens
 FLOAT_COLUMNS = ("llm_duration_s", "llm_inference_s", "llm_search_s")
 # Options fixées à la création du run (enregistrées dans run.json, interdites avec --resume).
 RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DEFAULT_NOMENCLATURE,
-               "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False}
+               "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False,
+               "cache": None, "cache_methods": ["llm"], "cache_websearch": False}
 
 
 # --------------------------------------------------------------------------------------
@@ -327,6 +336,15 @@ def main() -> int:
                     help="impose au moins une recherche web par libellé envoyé au LLM (défaut) ; "
                          "--no-force-search laisse le modèle décider s'il cherche")
     ap.add_argument("--no-websearch", action="store_true", default=None, help="le modèle répond sans l'outil de recherche web (aucun appel SearXNG/Serper)")
+    ap.add_argument("--cache", nargs="+", metavar="RUN_OU_FICHIER",
+                    help="sorties de runs précédents : identifiants de run (cherchés dans --runs-dir) ou fichiers "
+                         "…_coded.parquet, s3:// ou locaux, jokers permis (entre guillemets) : "
+                         "un couple (libellé, commune) qu'elles ont déjà codé reprend leur prédiction la plus récente, "
+                         "sans regex ni LLM (défaut : pas de cache)")
+    ap.add_argument("--cache-methods", nargs="+", choices=["regex", "llm"],
+                    help="méthodes des lignes reprises du cache (défaut : llm ; regex llm pour tout reprendre)")
+    ap.add_argument("--cache-websearch", action="store_true", default=None,
+                    help="ne reprend du cache que les réponses du LLM qui ont fait au moins une recherche web")
     # Options d'exécution (permises aussi avec --resume)
     ap.add_argument("--no-llm", action="store_true", help="regex seulement : les lignes non codées restent en 'pending'")
     ap.add_argument("--dry-run", action="store_true", help="affiche les comptes et le nombre d'appels LLM prévus, sans rien appeler ni écrire")
@@ -352,7 +370,8 @@ def main() -> int:
     resume_cmd = f"uv run run.py --resume {run_id}" + (f" --runs-dir {args.runs_dir}" if args.runs_dir != ap.get_default("runs_dir") else "")
 
     # Identifiants S3 seulement si l'on lit ou écrit sur le S3 (un essai local reste hors ligne).
-    con = connect() if is_s3(run_dir) and (args.resume or not args.dry_run) or is_s3(args.input or "") else duckdb.connect()
+    con = connect() if (is_s3(run_dir) and (args.resume or not args.dry_run) or is_s3(args.input or "")
+                        or output_cache.needs_s3(args.cache or [], args.runs_dir)) else duckdb.connect()
     if args.resume:
         info = read_run_info(con, run_dir)
         if info["complete"]:
@@ -361,7 +380,10 @@ def main() -> int:
                 log("  cache supprimé (il restait d'une suppression interrompue)")
             return 0
         params = {k: info[k] for k in ("input", "col_label", "col_city", "nomenclature", "tiers", "search_provider", "force_search", "websearch")}
-        if is_s3(params["input"]) and not is_s3(run_dir):
+        # options du cache : absentes des run.json antérieurs ; liste de fichiers figée à la création du run
+        params.update(cache=info.get("cache") or None, cache_methods=info.get("cache_methods") or RUN_OPTIONS["cache_methods"],
+                      cache_websearch=bool(info.get("cache_websearch")))
+        if (is_s3(params["input"]) or any(is_s3(p) for p in params["cache"] or [])) and not is_s3(run_dir):
             con = connect()
         log(f"Reprise du run {run_id} ({run_dir}/)")
     else:
@@ -369,35 +391,53 @@ def main() -> int:
         params = {"input": args.input, "col_label": opts["col_label"], "col_city": opts["col_city"],
                   "nomenclature": opts["nomenclature"], "tiers": list(opts["tiers"]),
                   "search_provider": resolve_provider(opts["search_provider"]),
-                  "force_search": opts["force_search"], "websearch": not opts["no_websearch"]}
+                  "force_search": opts["force_search"], "websearch": not opts["no_websearch"],
+                  # jokers développés ici : une reprise relit exactement les mêmes fichiers
+                  "cache": output_cache.resolve_files(con, opts["cache"], args.runs_dir) if opts["cache"] else None,
+                  "cache_methods": list(opts["cache_methods"]), "cache_websearch": bool(opts["cache_websearch"])}
 
     nomenclature = load_nomenclature(params["nomenclature"])  # chargée une fois, injectée dans chaque prompt
     exemples = load_examples(params["nomenclature"])  # {} si la nomenclature n'a pas de colonne exemples
     labels, cities = read_parquet_input(con, params["input"], params["col_label"], params["col_city"])
 
-    # 1. Passe regex
+    print(f"{len(labels)} lignes lues dans {params['input']}", file=sys.stderr)
+
+    # 0 bis. Cache : prédictions de sorties de runs précédents (--cache) ; ces lignes sautent la regex et le LLM
+    from_cache: dict[tuple[str, str], dict] = {}
+    if params["cache"]:
+        from_cache = output_cache.load(con, params["cache"], list(dict.fromkeys(zip(labels, cities))),
+                                       params["col_label"], params["col_city"], nomenclature, ADDED_COLUMNS,
+                                       methods=params["cache_methods"], websearch_only=params["cache_websearch"])
+        n_rows = sum(1 for k in zip(labels, cities) if k in from_cache)
+        kept = "lignes " + " et ".join(params["cache_methods"]) + (", LLM avec recherche web" if params["cache_websearch"] else "")
+        print(f"  cache      {n_rows:6d}  ({100 * n_rows / len(labels):.1f} %) : {len(from_cache)} couple(s) repris de "
+              f"{len(params['cache'])} fichier(s) ({kept})", file=sys.stderr)
+
+    # 1. Passe regex (lignes hors cache ; None pour les lignes reprises du cache)
     tiers = tuple(params["tiers"])
     regex_cache: dict[str, dict] = {}
     regex_results = []
-    for label in labels:
+    for label, city in zip(labels, cities):
+        if (label, city) in from_cache:
+            regex_results.append(None)
+            continue
         if label not in regex_cache:
             regex_cache[label] = rules.coder(label, tiers)
         regex_results.append(regex_cache[label])
-    status_counts = collections.Counter(r["statut"] for r in regex_results)
-    print(f"{len(labels)} lignes lues dans {params['input']}", file=sys.stderr)
+    status_counts = collections.Counter(r["statut"] for r in regex_results if r is not None)
     for status in ("code", "ambigu", "aucune"):
         print(f"  regex {status:10s} {status_counts[status]:6d}  ({100 * status_counts[status] / len(labels):.1f} %)", file=sys.stderr)
 
     # 2. Couples (libellé, commune) à envoyer au LLM, dans l'ordre du fichier ; cache du run si reprise
     keys = list(dict.fromkeys(
-        (lab, cit) for lab, cit, r in zip(labels, cities, regex_results) if r["statut"] in ("ambigu", "aucune")
+        (lab, cit) for lab, cit, r in zip(labels, cities, regex_results) if r is not None and r["statut"] in ("ambigu", "aucune")
     ))
     cache, not_exported = load_cache(con, run_dir, local_cache) if args.resume else ({}, [])
     to_call = [k for k in keys if k not in cache]
     if args.limit is not None:
         to_call = to_call[: args.limit]
     n_cached = sum(1 for k in keys if k in cache)
-    print(f"  à classer par le LLM : {len(keys)} couples (libellé, commune) distincts, dont {n_cached} déjà en cache", file=sys.stderr)
+    print(f"  à classer par le LLM : {len(keys)} couples (libellé, commune) distincts, dont {n_cached} déjà dans le cache du run", file=sys.stderr)
 
     if args.dry_run:
         n_calls = 0 if args.no_llm else len(to_call)
@@ -452,6 +492,9 @@ def main() -> int:
     # 5. Écriture du fichier de sortie
     added_rows = []
     for label, city, regex in zip(labels, cities, regex_results):
+        if regex is None:  # reprise du cache, colonnes telles quelles (cache_source = fichier d'origine)
+            added_rows.append(dict(from_cache[(label, city)]))
+            continue
         llm = None if regex["statut"] == "code" else llm_results.get((label, city))
         values = build_output_values(regex, llm, nomenclature)
         added_rows.append({c: "" if values[c] is None else str(values[c]) for c in ADDED_COLUMNS})
@@ -466,7 +509,9 @@ def main() -> int:
         Path(output).parent.mkdir(parents=True, exist_ok=True)
     write_parquet_output(con, params["input"], output, added_rows)
     print(f"\nFichier écrit : {output}", file=sys.stderr)
-    print("  méthode : " + ", ".join(f"{m} {n}" for m, n in sorted(method_counts.items())), file=sys.stderr)
+    print("  méthode : " + ", ".join(f"{m} {n}" for m, n in sorted(method_counts.items()))
+          + (f" (dont {sum(1 for r in regex_results if r is None)} reprises du cache, colonne cache_source)" if from_cache else ""),
+          file=sys.stderr)
     if divergents:
         print(f"  cohérence : {len(divergents)} groupe(s) de libellés équivalents aux codes différents "
               f"(colonne coherence_codes) :", file=sys.stderr)

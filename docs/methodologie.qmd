@@ -68,7 +68,10 @@ Cliquer sur le schéma pour l'agrandir, ou [l'ouvrir seul](processus.svg) pour z
 entrée Parquet (libellé, commune)
   │
   ▼
-1. regex (rules.coder) ──► code ───────────────────────────────────────────┐
+0. sorties de runs précédents (--cache) ──► prédiction reprise ───────────┐
+  │ autres couples                                                        │
+  ▼                                                                       │
+1. regex (rules.coder) ──► code ──────────────────────────────────────────┤
   │ ambigu / aucune                                                       │
   ▼                                                                       │
 2. dédoublonnage par couple (libellé, commune), lecture du cache          │
@@ -84,6 +87,9 @@ entrée Parquet (libellé, commune)
 ```
 :::
 
+0. **Sorties de runs précédents** (`--cache`, facultatif, @sec-cache-sorties). Un couple (libellé,
+   commune) déjà codé dans une sortie précédente reprend cette prédiction telle quelle, sans passer
+   par la regex ni par le LLM.
 1. **Regex** (`rules/rules.py`, fonction `coder`). Chaque libellé, une fois normalisé (majuscules,
    sans accents, ponctuation remplacée par des espaces), est confronté aux 266 règles. Il en sort un
    statut :
@@ -107,6 +113,7 @@ entrée Parquet (libellé, commune)
 |---|---|
 | `code`, `store_type` | Code final et son libellé dans la nomenclature |
 | `method` | Origine du code : `regex`, `llm`, `error` (échec du LLM) ou `pending` (pas traité) |
+| `cache_source` | Fichier de sortie du run précédent qui a produit la prédiction reprise (`--cache`, @sec-cache-sorties), même après plusieurs reprises de cache en cache ; vide si la ligne a été codée par ce run |
 | `regex_status` | `code`, `ambigu` ou `aucune` |
 | `regex_rules`, `regex_tier` | Règle(s) gagnante(s) (ex. `412-03A`) et leur tier, c.-à-d. leur origine : `A` (liste annotée) ou `B` (analogie, à relire) ; voir @sec-regles |
 | `regex_candidate_codes` | Codes en conflit pour un libellé ambigu (ex. `411,413`) |
@@ -511,7 +518,8 @@ deux exemplaires :
 
 Le cache est lié à l'**identifiant du run**, et non au nom du fichier d'entrée : un nouveau run ne
 réutilise jamais les réponses d'un autre run, même sur la même entrée. Après un changement de prompt,
-de modèle ou de nomenclature, il suffit donc de lancer un nouveau run.
+de modèle ou de nomenclature, il suffit donc de lancer un nouveau run. Pour reprendre volontairement
+les prédictions d'autres runs, il y a l'option `--cache` (@sec-cache-sorties).
 
 **Reprise.** La reprise est manuelle : `uv run run.py --resume <identifiant>`. L'entrée et les
 options sont relues dans `run.json`, écrit au démarrage du run, et ne peuvent pas être changées. Le
@@ -525,6 +533,40 @@ doublon avec la sortie : tout ce qu'il contient s'y retrouve, y compris le déta
 (`trace_json`). Le programme vérifie alors que la sortie a bien toutes les lignes, marque le run comme
 terminé dans `run.json`, puis supprime le cache, avec la commande `aws` pour le S3. Sinon (crash,
 Ctrl+C, `--limit`, erreurs), le cache est gardé et la commande de reprise s'affiche.
+
+### Réutiliser les sorties de runs précédents {#sec-cache-sorties}
+
+Pour les grands batchs, on ne veut pas reclasser des magasins déjà codés par d'autres runs. L'option
+`--cache` prend une liste de sorties de runs précédents, données par l'identifiant du run (sa sortie
+est cherchée dans `--runs-dir`) ou par le chemin du fichier `<nom>_coded.parquet`, sur le S3 ou en
+local ; un motif comme `runs/*/*_coded.parquet` est permis :
+
+- **avant la regex et le LLM**, chaque couple (libellé, commune) de l'entrée est cherché dans ces
+  fichiers ; s'il y est, la ligne reprend la prédiction telle quelle (code, méthode, colonnes
+  `regex_*` et `llm_*`, `trace_json`) et ne passe ni par la regex ni par le LLM. La colonne
+  `cache_source` donne le fichier d'origine. Seuls l'intitulé du code (`store_type`, relu dans la
+  nomenclature) et `coherence_codes` (recalculé sur la nouvelle sortie) changent ;
+- **chaînes de caches** : une sortie donnée à `--cache` peut contenir elle-même des lignes reprises
+  d'un cache plus ancien. Leur `cache_source` est alors conservé : il désigne toujours la sortie du
+  run qui a vraiment produit la prédiction, quel que soit le nombre de reprises ;
+- **filtres** : par défaut, seules les réponses du LLM sont reprises, et les lignes codées par regex
+  repassent par les règles actuelles ; `--cache-methods regex llm` reprend aussi les codes posés par
+  la regex, et `--cache-websearch` ne garde que les réponses du LLM qui ont fait une recherche web.
+  Les lignes sans code (`error`, `pending`) et celles dont le code n'existe pas dans la nomenclature
+  du run ne sont jamais reprises ;
+- **doublons** : si un couple est dans plusieurs fichiers, la prédiction la plus récente gagne. Sa
+  date est celle du run qui l'a produite, lue dans le nom du dossier de son fichier d'origine
+  (`run_JJMMAAAA_HHMM_SS_xxxx`), sans avoir à ouvrir ce fichier ; à défaut, celle du fichier donné à
+  `--cache` (date de son run, ou date de modification s'il est rangé hors d'un dossier de run). Une
+  prédiction ancienne recopiée par un run récent ne passe donc pas devant une prédiction plus
+  récente. À date égale, le dernier fichier de la liste gagne ;
+- **reprise** : identifiants et motifs sont résolus au lancement, et la liste des fichiers est enregistrée dans
+  `run.json`, avec les filtres. Une reprise (`--resume`) relit donc exactement les mêmes fichiers.
+
+La correspondance porte sur le couple seul, écrit comme dans l'entrée (espaces autour retirés) : une
+prédiction est reprise quels que soient le modèle et le prompt qui l'ont produite (`llm_model` reste
+visible). Après un changement de prompt ou de modèle, il faut donc choisir les fichiers donnés à
+`--cache`. Les lignes reprises ne sont pas comptées dans `metrics.json` (@sec-metriques).
 
 
 ### Parallélisme et suivi {#sec-parallelisme}
