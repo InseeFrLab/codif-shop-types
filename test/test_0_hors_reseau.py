@@ -20,7 +20,7 @@ import llm.classification
 import llm.websearch
 import outils
 import run
-from common.run_cache import read_metrics
+from common.run_cache import read_metrics, read_run_info
 from common.search_providers import PROVIDERS
 from outils import CODES_REGEX, IDS_LLM, JEU, Banc, Garde, PlafondAtteint
 from rules import REGLES, coder
@@ -157,6 +157,73 @@ def test_ligne_en_erreur(banc, tmp_path, monkeypatch):
     assert banc.garde.compte["couples"] - avant == 1
     outils.verifier_sortie(fin, banc.nomenclature)
     outils.verifier_fin(banc, fin)
+
+
+class ModeleInsatiable(FauxModele):
+    """Demande deux recherches à chaque tour, tant que les outils ne sont pas interdits."""
+    demandes: list = []  # num_results demandés, dans l'ordre (None : argument absent)
+    prompts: list = []
+    outils_vus: list = []
+
+    def create(self, *, messages, tools=None, tool_choice=None, **_):
+        self.prompts.append(messages[0]["content"])
+        self.outils_vus.append(tools)
+        if tool_choice == "none":
+            # une réponse par demande d'outil, sinon le vrai serveur refuse la conversation
+            attendues = [a.id for m in messages if not isinstance(m, dict) for a in m.tool_calls]
+            assert [m["tool_call_id"] for m in messages if isinstance(m, dict) and m["role"] == "tool"] == attendues
+            return super().create(messages=messages, tool_choice=tool_choice)
+        appels = []
+        for i in range(2):
+            n = self.demandes.pop(0) if self.demandes else None
+            args = {"query": f"requête {i}"} | ({} if n is None else {"num_results": n})
+            appels.append(Objet(id=f"{len(messages)}-{i}", function=Objet(name="web_search", arguments=json.dumps(args))))
+        return Objet(choices=[Objet(message=Objet(content=None, tool_calls=appels))],
+                     usage=Objet(total_tokens=12, prompt_tokens=10, completion_tokens=2))
+
+
+@pytest.fixture
+def insatiable(banc, monkeypatch):
+    for nom in ("demandes", "prompts", "outils_vus"):
+        monkeypatch.setattr(ModeleInsatiable, nom, [])
+    monkeypatch.setattr(llm.websearch, "get_client", ModeleInsatiable)
+    return ModeleInsatiable
+
+
+def test_maximum_de_recherches(banc, insatiable):
+    """Le maximum du run est dans le prompt, dans run.json et bloqué par le code, même après une reprise."""
+    debut = banc.lancer("--no-llm", "--max-searches", "3", "--max-results", "12")
+    info = read_run_info(banc.con, debut.dossier)
+    assert (info["max_searches"], info["max_results"]) == (3, 12)
+    fin = banc.lancer(resume=debut.run_id)
+    outils.verifier_sortie(fin, banc.nomenclature)
+    assert [x["llm_search_count"] for x in fin.lignes if x["ID"] in IDS_LLM] == [3, 3]
+    assert banc.garde.compte == {"couples": 2, "appels": 6, "recherches": 6}  # 2 tours de recherche, puis la réponse
+    assert all("recherches : 3)" in p and "jusqu'à 12," in p and "renvoie 5 résultats" in p for p in insatiable.prompts)
+    assert {t[0]["function"]["parameters"]["properties"]["num_results"]["maximum"] for t in insatiable.outils_vus} == {12}
+
+
+def test_nombre_de_resultats(banc, insatiable, monkeypatch):
+    """Le modèle choisit le nombre de résultats de chaque recherche, dans la limite du run."""
+    recus = []
+    def recherche(query, max_results):
+        recus.append(max_results)
+        return fausse_recherche(query, max_results)
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(recherche))
+    insatiable.demandes[:] = [15, 50, None, "dix", 0, "8"]
+    r = banc.lancer("--limit", "1", "--max-searches", "6")  # --max-results : 15 par défaut
+    assert recus == [15, 15, 5, 5, 5, 8]
+    assert [s["nb_demandes"] for s in json.loads(r.par_id()[IDS_LLM[0]]["trace_json"])] == recus
+    recus.clear()
+    banc.lancer("--limit", "1", "--max-searches", "1", "--max-results", "2")  # maximum sous la valeur par défaut
+    assert recus == [2]
+
+
+@pytest.mark.parametrize("option", ["--max-searches", "--max-results"])
+@pytest.mark.parametrize("valeur", ["0", "-1", "trois", ""])
+def test_maximum_invalide(banc, option, valeur):
+    with pytest.raises(pytest.fail.Exception, match="arrêt du pipeline : 2"):
+        banc.lancer(option, valeur)
 
 
 def test_ecriture_refusee(banc, monkeypatch):

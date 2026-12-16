@@ -92,6 +92,8 @@ uv run run.py $S3/<fichier>.parquet --cache <identifiant> <identifiant>   # repr
 | `--workers N` | Appels LLM en parallèle (défaut 4) |
 | `--search-provider` | `searxng` ou `serper` (défaut : `SEARCH_PROVIDER`, sinon `searxng`) |
 | `--force-search` / `--no-force-search` | Au moins une recherche web par libellé (**défaut**), ou décision laissée au modèle |
+| `--max-searches N` | Nombre maximal de recherches web par enseigne (défaut : 3) |
+| `--max-results N` | Nombre maximal de résultats que le modèle peut demander pour une recherche (défaut : 15 ; il en reçoit 5 s'il ne précise rien). Sur l'essai réalisé, Serper n'en renvoie pas plus de 10 |
 | `--no-websearch` | Le modèle répond sans outil de recherche (aucun crédit Serper consommé) |
 | `--cache X [X …]` | Sorties de runs précédents, données par l'identifiant du run (cherché dans `--runs-dir`) ou par le chemin du fichier `*_coded.parquet` (S3 ou local, jokers permis entre guillemets) : leurs prédictions sont reprises avant la regex et le LLM (voir plus bas) |
 | `--cache-methods regex llm` | Méthodes des lignes reprises du cache (défaut : `llm` seulement) |
@@ -183,7 +185,14 @@ kubectl apply -f argo/codif-shop-types.yaml     # à refaire quand ce fichier ch
 kubectl create -f argo/parametres.yaml     # chaque commande lance un nouveau workflow
 ```
 
-Ou dans l'interface Argo : *Workflow Templates* → `codif-shop-types` → *Submit*, et remplir les champs.
+Les deux fichiers ont des rôles différents, comme la définition d'une fonction et son appel :
+
+| Fichier | Rôle | Commande |
+|---|---|---|
+| `codif-shop-types.yaml` (`WorkflowTemplate`) | Définit les étapes. L'installer ne lance rien | `kubectl apply`, une fois, puis à chaque modification du fichier |
+| `parametres.yaml` (`Workflow`) | Lance un run de ce pipeline, avec ses valeurs | `kubectl create`, à chaque run |
+
+On peut aussi lancer un run sans `parametres.yaml`, depuis l'interface Argo : *Workflow Templates* → `codif-shop-types` → *Submit*, et remplir les champs.
 
 - Le modèle vient du paramètre `model`, pas du `.env`, et le code de la branche `git-branch`.
 - `tests: reseau` remplace les tests payants par les tests gratuits, qui ne détectent pas une clé Serper
@@ -244,7 +253,7 @@ Les raccourcis clavier et les conventions de verdict sont dans l'aide de l'appli
 
 ```bash
 # Une seule enseigne, LLM seulement (pas de regex) ; affiche le JSON et la trace des recherches
-uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--no-force-search] [--nomenclature …]
+uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--no-force-search] [--max-searches 3] [--max-results 15] [--nomenclature …]
 
 # Contrôle des règles regex, à relancer après toute modification de rules/rules.py :
 # doit afficher 0 FAUX sur la liste annotée ; écrit codes / ambigus / non_codes dans --sortie

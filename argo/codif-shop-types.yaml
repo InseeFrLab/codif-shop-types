@@ -44,6 +44,12 @@ spec:
       - name: model
         description: Modèle de llm.lab
         value: qwen3-8-27b
+      - name: max-searches
+        description: Nombre maximal de recherches web par magasin
+        value: "3"
+      - name: max-results
+        description: Nombre maximal de résultats que le modèle peut demander pour une recherche (5 s'il ne précise rien)
+        value: "15"
       - name: workers
         description: Appels au LLM en parallèle (llm.lab est partagé)
         value: "4"
@@ -96,8 +102,9 @@ spec:
             git -c http.version=HTTP/1.1 clone --quiet --branch "$GIT_BRANCH" "$GIT_REPO" repo
             cd repo
             git rev-parse HEAD | tee /tmp/commit
-            # Gratuit, avant les tests payants : un fichier, une colonne ou un run du cache introuvable arrête tout ici
-            uv run --locked run.py "$INPUT_FILE" --dry-run --col-label "$COL_LABEL" --col-city "$COL_CITY" ${CACHE:+--cache $CACHE}
+            # Gratuit, avant les tests payants : un fichier, une colonne ou un run du cache introuvable, ou un
+            # nombre de recherches invalide, arrête tout ici
+            uv run --locked run.py "$INPUT_FILE" --dry-run --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" ${CACHE:+--cache $CACHE}
             exec uv run --locked pytest "--$TESTS"
         resources: &resources
           requests: {cpu: 100m, memory: 1Gi}
@@ -113,6 +120,8 @@ spec:
           - {name: CACHE_WEBSEARCH, value: "{{workflow.parameters.cache-websearch}}"}
           - {name: COL_LABEL, value: "{{workflow.parameters.col-label}}"}
           - {name: COL_CITY, value: "{{workflow.parameters.col-city}}"}
+          - {name: MAX_SEARCHES, value: "{{workflow.parameters.max-searches}}"}
+          - {name: MAX_RESULTS, value: "{{workflow.parameters.max-results}}"}
           - {name: WORKERS, value: "{{workflow.parameters.workers}}"}
           - {name: LLM_LAB_MODEL, value: "{{workflow.parameters.model}}"}
           - {name: SEARCH_PROVIDER, value: serper}  # pas de SearXNG dans les pods
@@ -159,7 +168,7 @@ spec:
             git -c http.version=HTTP/1.1 clone --quiet --branch "$GIT_BRANCH" "$GIT_REPO" repo
             cd repo
             git checkout --quiet {{inputs.parameters.commit}}
-            set -- "$INPUT_FILE" --no-llm --search-provider serper --col-label "$COL_LABEL" --col-city "$COL_CITY" --summary-dir /tmp/bilan
+            set -- "$INPUT_FILE" --no-llm --search-provider serper --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" --summary-dir /tmp/bilan
             if [ -n "$CACHE" ]; then
               set -- "$@" --cache $CACHE --cache-methods $CACHE_METHODS
               if [ "$CACHE_WEBSEARCH" = true ]; then set -- "$@" --cache-websearch; fi

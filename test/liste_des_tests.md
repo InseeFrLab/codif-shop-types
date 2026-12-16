@@ -75,7 +75,7 @@ Le fichier de test du dépôt, `data/shops.parquet` (14 lignes), envoie 10 coupl
 Estimation pour un lancement complet :
 
 - **LLM :** environ 5 couples (1 pour le test 14, 2 pour le test 15, 2 pour le test 16, aucun pour le test 17).
-- **Serper :** au moins une recherche par couple. Un couple peut en faire plusieurs, jusqu'à 5 tours d'appels d'outils, d'où environ 6 à 16 recherches, en comptant celle du test 12.
+- **Serper :** au moins une recherche par couple. Un couple peut en faire plusieurs, 3 au plus (valeur par défaut de `--max-searches`), d'où 6 à 16 recherches, en comptant celle du test 12.
 
 ## Décisions
 

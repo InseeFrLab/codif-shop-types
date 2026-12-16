@@ -86,6 +86,7 @@ from common.run_cache import (RunCache, delete_cache, has_cache, is_s3, load_cac
 from common.s3 import S3_DIR, connect
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
 from llm.classification import DEFAULT_NOMENCLATURE, classify_with_llm, load_examples, load_nomenclature
+from llm.websearch import MAX_RESULTS, MAX_SEARCHES, positive_int
 
 ADDED_COLUMNS = [
     "code", "store_type", "method", "cache_source",
@@ -101,6 +102,7 @@ FLOAT_COLUMNS = ("llm_duration_s", "llm_inference_s", "llm_search_s")
 # Options fixées à la création du run (enregistrées dans run.json, interdites avec --resume).
 RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DEFAULT_NOMENCLATURE,
                "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False,
+               "max_searches": MAX_SEARCHES, "max_results": MAX_RESULTS,
                "cache": None, "cache_methods": ["llm"], "cache_websearch": False}
 
 EXIT_INCOMPLETE = 3  # code retour de --fail-if-incomplete (1 : erreur, 2 : mauvaise option, par argparse)
@@ -178,7 +180,8 @@ def duration(seconds: float) -> str:
     return f"{seconds // 3600} h {seconds % 3600 // 60:02d}"
 
 
-def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True) -> dict[tuple[str, str], dict]:
+def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True,
+                 max_searches=MAX_SEARCHES, max_results=MAX_RESULTS) -> dict[tuple[str, str], dict]:
     """Classe les couples (libellé, commune) avec le LLM. Renvoie {clé: résultat} (échecs inclus).
 
     Chaque succès est confié à run_cache (JSONL local, et checkpoint Parquet tous les 100).
@@ -191,7 +194,8 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
     t0 = last_log = time.monotonic()
     executor = ThreadPoolExecutor(max_workers=workers)
     futures = {executor.submit(classify_with_llm, label, city, nomenclature, provider, websearch=websearch,
-                               exemples=exemples, force_search=force_search): (label, city) for label, city in keys}
+                               exemples=exemples, force_search=force_search, max_searches=max_searches,
+                               max_results=max_results): (label, city) for label, city in keys}
     pending = set(futures)
     try:
         while pending:
@@ -348,6 +352,10 @@ def main() -> int:
                     help="impose au moins une recherche web par libellé envoyé au LLM (défaut) ; "
                          "--no-force-search laisse le modèle décider s'il cherche")
     ap.add_argument("--no-websearch", action="store_true", default=None, help="le modèle répond sans l'outil de recherche web (aucun appel SearXNG/Serper)")
+    ap.add_argument("--max-searches", type=positive_int, metavar="N",
+                    help=f"nombre maximal de recherches web par enseigne (défaut {MAX_SEARCHES})")
+    ap.add_argument("--max-results", type=positive_int, metavar="N",
+                    help=f"nombre maximal de résultats que le modèle peut demander pour une recherche (défaut {MAX_RESULTS})")
     ap.add_argument("--cache", nargs="+", metavar="RUN_OU_FICHIER",
                     help="sorties de runs précédents : identifiants de run (cherchés dans --runs-dir) ou fichiers "
                          "…_coded.parquet, s3:// ou locaux, jokers permis (entre guillemets) : "
@@ -397,7 +405,9 @@ def main() -> int:
                 log("  cache supprimé (il restait d'une suppression interrompue)")
             return 0
         params = {k: info[k] for k in ("input", "col_label", "col_city", "nomenclature", "tiers", "search_provider", "force_search", "websearch")}
-        # options du cache : absentes des run.json antérieurs ; liste de fichiers figée à la création du run
+        # options absentes des run.json antérieurs
+        params.update({o: info.get(o) or RUN_OPTIONS[o] for o in ("max_searches", "max_results")})
+        # options du cache : idem ; liste de fichiers figée à la création du run
         params.update(cache=info.get("cache") or None, cache_methods=info.get("cache_methods") or RUN_OPTIONS["cache_methods"],
                       cache_websearch=bool(info.get("cache_websearch")))
         if (is_s3(params["input"]) or any(is_s3(p) for p in params["cache"] or [])) and not is_s3(run_dir):
@@ -409,6 +419,7 @@ def main() -> int:
                   "nomenclature": opts["nomenclature"], "tiers": list(opts["tiers"]),
                   "search_provider": resolve_provider(opts["search_provider"]),
                   "force_search": opts["force_search"], "websearch": not opts["no_websearch"],
+                  "max_searches": opts["max_searches"], "max_results": opts["max_results"],
                   # jokers développés ici : une reprise relit exactement les mêmes fichiers
                   "cache": output_cache.resolve_files(con, opts["cache"], args.runs_dir) if opts["cache"] else None,
                   "cache_methods": list(opts["cache_methods"]), "cache_websearch": bool(opts["cache_websearch"])}
@@ -495,12 +506,13 @@ def main() -> int:
                 search = "sans recherche web" + (" (--force-search ignoré)" if force_search else "")
             else:
                 mode = "recherche obligatoire" if force_search else "recherche au choix du modèle"
-                search = f"{mode}, fournisseur : {provider}"
+                search = f"{mode}, fournisseur : {provider}, {params['max_searches']} recherche(s) au plus par enseigne"
             log(f"  appels LLM : {len(to_call)} ({search}, {args.workers} en parallèle) ; "
                 f"un suivi s'affiche au moins toutes les 30 s")
             started_at, t_pass = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic()
             new_results = run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
-                                       websearch=websearch, exemples=exemples, force_search=force_search)
+                                       websearch=websearch, exemples=exemples, force_search=force_search,
+                                       max_searches=params["max_searches"], max_results=params["max_results"])
             wall_s = time.monotonic() - t_pass
             llm_results.update(new_results)
     finally:

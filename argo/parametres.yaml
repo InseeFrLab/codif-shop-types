@@ -35,6 +35,14 @@ spec:
       - name: model
         value: "qwen3-8-27b"
 
+      # Nombre maximal de recherches web par magasin (au moins une est toujours faite)
+      - name: max-searches
+        value: "3"
+
+      # Nombre maximal de résultats que le modèle peut demander pour une recherche. Il en reçoit 5 s'il ne précise rien
+      - name: max-results
+        value: "15"
+
       # Appels au LLM en parallèle (llm.lab est partagé)
       - name: workers
         value: "4"
