@@ -177,24 +177,15 @@ kubectl create secret generic secret-codif-shops --from-env-file=.env --dry-run=
 kubectl apply -f argo/codif-shop-types.yaml     # à refaire quand ce fichier change
 ```
 
-**Lancement** : dans l'interface Argo, *Workflow Templates* → `codif-shop-types` → *Submit*, ou :
+**Lancement** : remplir [argo/parametres.yaml](argo/parametres.yaml) (fichier à coder, cache, tests, modèle…), puis :
 
 ```bash
-kubectl create -f - <<'FIN'
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata: {generateName: codif-shop-types-}
-spec:
-  workflowTemplateRef: {name: codif-shop-types}
-  arguments:
-    parameters:
-      - {name: input-file, value: "s3://projet-budget-famille/data/shop-types-classification/samples/<fichier>.parquet"}
-      - {name: cache, value: "<identifiant1> <identifiant2>"}   # facultatif
-FIN
+kubectl create -f argo/parametres.yaml     # chaque commande lance un nouveau workflow
 ```
 
-- Les autres paramètres (`model`, `workers`, `cache-methods`, `git-branch`…) sont décrits dans le fichier.
-  Le modèle vient du paramètre `model`, pas du `.env`.
+Ou dans l'interface Argo : *Workflow Templates* → `codif-shop-types` → *Submit*, et remplir les champs.
+
+- Le modèle vient du paramètre `model`, pas du `.env`, et le code de la branche `git-branch`.
 - `tests: reseau` remplace les tests payants par les tests gratuits, qui ne détectent pas une clé Serper
   refusée (simple alerte) : les magasins seraient alors codés sans résultat web.
 - La sortie va dans `$S3/runs/<identifiant>/`, comme pour un run lancé à la main. L'identifiant (`run_id`)

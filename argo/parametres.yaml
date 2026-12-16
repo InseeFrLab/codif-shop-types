@@ -1,0 +1,58 @@
+# Paramètres d'un run dans Argo : remplir les valeurs (entre guillemets), puis lancer depuis la racine du dépôt
+#
+#     kubectl create -f argo/parametres.yaml
+#
+# Chaque commande lance un nouveau workflow. Le pipeline doit être installé (kubectl apply -f argo/codif-shop-types.yaml).
+# Ces valeurs remplacent celles du pipeline, qui ne servent que pour un lancement depuis l'interface Argo.
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: codif-shop-types-
+spec:
+  workflowTemplateRef:
+    name: codif-shop-types
+  arguments:
+    parameters:
+      # --- À vérifier à chaque run ---
+
+      # Parquet à coder, sur le S3
+      - name: input-file
+        value: "s3://projet-budget-famille/data/shop-types-classification/samples/liste_magasins_a_coder_n20_seed42_16122026.parquet"
+
+      # Runs dont on reprend les réponses : identifiants (comme run_04122026_1512_18_8d88) ou chemins *_coded.parquet, séparés par des espaces.
+      # "" = pas de cache
+      - name: cache
+        value: ""
+
+      # "reel"   : tous les tests, environ 5 magasins envoyés au LLM et 6 à 16 recherches Serper (PAYANT)
+      # "reseau" : tests gratuits seulement (ne détectent pas une clé Serper refusée)
+      - name: tests
+        value: "reel"
+
+      # --- À changer seulement si besoin ---
+
+      # Modèle de llm.lab
+      - name: model
+        value: "qwen3-8-27b"
+
+      # Appels au LLM en parallèle (llm.lab est partagé)
+      - name: workers
+        value: "4"
+
+      # Lignes reprises du cache : "llm" (les lignes regex repassent par les règles actuelles) ou "regex llm"
+      - name: cache-methods
+        value: "llm"
+
+      # "true" : ne reprendre du cache que les réponses du LLM faites avec une recherche web
+      - name: cache-websearch
+        value: "false"
+
+      # Colonnes de l'enseigne et de la commune dans le Parquet
+      - name: col-label
+        value: "MAG_DEP"
+      - name: col-city
+        value: "COM_DEP"
+
+      # Branche GitHub dont le code est utilisé
+      - name: git-branch
+        value: "argo"

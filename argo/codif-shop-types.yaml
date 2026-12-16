@@ -8,6 +8,7 @@
 #                Sautée s'il n'en reste aucune. Chaque nouvelle tentative ne refait que les lignes manquantes.
 #
 # Installer ou mettre à jour : kubectl apply -f argo/codif-shop-types.yaml
+# Lancer un run : remplir argo/parametres.yaml, puis kubectl create -f argo/parametres.yaml
 # Secret : secret-codif-shops (LLM_LAB_API_KEY, LLM_LAB_BASE_URL, SERPER_API_KEY, AWS_ENDPOINT_URL, et
 #          AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY d'un compte de service S3). Rien d'autre n'y est lu.
 apiVersion: argoproj.io/v1alpha1
@@ -17,6 +18,7 @@ metadata:
 spec:
   entrypoint: pipeline
   serviceAccountName: workflow
+  # Valeurs par défaut, pour un lancement depuis l'interface Argo ; argo/parametres.yaml les remplace toutes.
   arguments:
     parameters:
       - name: input-file
