@@ -18,7 +18,7 @@ nomenclature des types de magasins de la BdF :
 
 ```bash
 uv sync                    # dépendances (Python 3.10+)
-cp .env.example .env       # puis remplir la clé llm.lab
+cp .env.example .env       # puis remplir les clés llm.lab et Serper (Serper : obligatoire pour les tests et pour Argo)
 ./common/setup_searxng.sh  # seulement avec SEARCH_PROVIDER=searxng (installe et lance SearXNG sur :8888)
 ```
 
@@ -30,10 +30,32 @@ cp .env.example .env       # puis remplir la clé llm.lab
 | `SEARCH_PROVIDER` | `searxng` (défaut) ou `serper` |
 | `SEARXNG_URL` | Défaut `http://127.0.0.1:8888` |
 | `SERPER_API_KEY`, `SERPER_GL`, `SERPER_HL` | Clé Serper ; pays et langue des résultats (défaut `fr`) |
+| `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Adresse du S3 (`https://minio.lab.sspcloud.fr`) et compte de service, pour Argo. Dans un service du SSP Cloud, les variables `AWS_*` du service sont prioritaires |
 
 Les données sont lues sur le S3 (`s3://projet-budget-famille/data/shop-types-classification/`) avec
 les variables `AWS_*` du SSP Cloud. Toute exécution, même `--dry-run`, lit la nomenclature sur le S3
 (sauf avec `--nomenclature <fichier local>`).
+
+## Tester avant un run
+
+```bash
+uv run pytest --reel     # avant chaque run : identifiants, S3, llm.lab, Serper, puis un petit run complet (PAYANT)
+uv run pytest --reseau   # les mêmes accès, sans appel payant (une clé Serper refusée n'y donne qu'une alerte)
+uv run pytest            # hors réseau : configuration, et pipeline avec un faux LLM
+```
+
+À lancer depuis la racine du dépôt. Ce que vérifie chaque test est décrit dans
+[test/liste_des_tests.md](test/liste_des_tests.md).
+
+- `--reel` envoie environ 5 magasins au LLM et fait 6 à 16 recherches Serper. Des plafonds arrêtent les
+  tests à 10 magasins, 40 appels au modèle (hors nouvel essai automatique d'un appel en échec) ou 20
+  recherches.
+- Les tests gratuits passent en premier. Quand un test échoue, ceux qui en dépendent sont sautés : si le
+  jeton S3 a expiré, par exemple, aucun appel payant n'est fait.
+- Les fichiers de test sont écrits dans `$S3/tests/<identifiant>/`, supprimé à la fin, même après un
+  échec ou un Ctrl+C.
+- Le bilan final donne la consommation, le crédit Serper restant et les alertes, qui ne sont pas des échecs.
+- Seul Serper est testé, pas SearXNG : lancer ensuite le run avec `--search-provider serper`.
 
 ## Coder un fichier : `run.py`
 
@@ -74,9 +96,11 @@ uv run run.py $S3/<fichier>.parquet --cache <identifiant> <identifiant>   # repr
 | `--cache X [X …]` | Sorties de runs précédents, données par l'identifiant du run (cherché dans `--runs-dir`) ou par le chemin du fichier `*_coded.parquet` (S3 ou local, jokers permis entre guillemets) : leurs prédictions sont reprises avant la regex et le LLM (voir plus bas) |
 | `--cache-methods regex llm` | Méthodes des lignes reprises du cache (défaut : `llm` seulement) |
 | `--cache-websearch` | Ne reprend du cache que les réponses du LLM qui ont fait une recherche web |
+| `--fail-if-incomplete` | Code retour 3 s'il reste des lignes en attente ou en erreur (0 par défaut) |
+| `--summary-dir` | Écrit dans un dossier local l'identifiant du run, les nombres de lignes reprises du cache et codées par regex, et le nombre de couples (libellé, commune) restant à envoyer au LLM (utilisé par Argo) |
 
-Avec `--resume`, seules les options `--workers`, `--limit`, `--dry-run`, `--no-llm` et `--runs-dir`
-sont permises : les autres sont fixées à la création du run.
+Avec `--resume`, seules les options `--workers`, `--limit`, `--dry-run`, `--no-llm`, `--runs-dir`,
+`--fail-if-incomplete` et `--summary-dir` sont permises : les autres sont fixées à la création du run.
 
 La colonne `trace_json` donne, pour chaque recherche, la requête et les résultats lus par le modèle
 (titre, adresse, extrait). Pour relire les résultats, utiliser l'application d'annotation (section
@@ -133,6 +157,53 @@ d'abord être repris.
   plus récente. Pour un fichier rangé hors d'un dossier de run, c'est sa date de modification.
 - Identifiants et jokers sont résolus au lancement, et la liste des fichiers est enregistrée dans `run.json` :
   une reprise (`--resume`) relit exactement les mêmes fichiers.
+
+## Lancer un run avec Argo
+
+[argo/codif-shop-types.yaml](argo/codif-shop-types.yaml) enchaîne trois étapes dans Argo Workflows :
+
+| Étape | Rôle |
+|---|---|
+| `tests` | Vérifie que l'entrée, ses colonnes et les runs du cache existent, puis lance `pytest --reel` : en cas d'échec, rien d'autre n'est lancé |
+| `cache-regex` | Crée le run, reprend les réponses de runs précédents (si demandé), puis applique les regex. Gratuit |
+| `llm` | Envoie au LLM, avec recherche web, les lignes restantes de ce run. Sautée s'il n'en reste aucune |
+
+**Installation**, une fois (le code doit être poussé sur GitHub : chaque étape clone le dépôt) :
+
+```bash
+# Clés llm.lab et Serper, compte de service S3 : lus dans le .env, où ils doivent tous être remplis, sans
+# guillemets. Même commande pour les mettre à jour.
+kubectl create secret generic secret-codif-shops --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f argo/codif-shop-types.yaml     # à refaire quand ce fichier change
+```
+
+**Lancement** : dans l'interface Argo, *Workflow Templates* → `codif-shop-types` → *Submit*, ou :
+
+```bash
+kubectl create -f - <<'FIN'
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata: {generateName: codif-shop-types-}
+spec:
+  workflowTemplateRef: {name: codif-shop-types}
+  arguments:
+    parameters:
+      - {name: input-file, value: "s3://projet-budget-famille/data/shop-types-classification/samples/<fichier>.parquet"}
+      - {name: cache, value: "<identifiant1> <identifiant2>"}   # facultatif
+FIN
+```
+
+- Les autres paramètres (`model`, `workers`, `cache-methods`, `git-branch`…) sont décrits dans le fichier.
+  Le modèle vient du paramètre `model`, pas du `.env`.
+- `tests: reseau` remplace les tests payants par les tests gratuits, qui ne détectent pas une clé Serper
+  refusée (simple alerte) : les magasins seraient alors codés sans résultat web.
+- La sortie va dans `$S3/runs/<identifiant>/`, comme pour un run lancé à la main. L'identifiant (`run_id`)
+  et les comptes (`n_cache` et `n_regex` en lignes, `n_llm` en couples distincts) s'affichent dans les
+  sorties de l'étape `cache-regex`.
+- La recherche web passe toujours par Serper.
+- S'il reste des lignes en erreur, l'étape `llm` est relancée jusqu'à 3 fois, et ne refait que les lignes
+  manquantes. Si elle finit en échec, la sortie existe quand même, avec ces lignes en erreur : on reprend
+  le run avec `--resume <identifiant>`.
 
 ## Annoter un fichier codé : `annotation.app`
 

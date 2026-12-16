@@ -631,6 +631,26 @@ Deux précautions de lecture :
 - les couples sont traités en parallèle (@sec-parallelisme) : la somme des durées par couple dépasse
   donc le temps réel du run. C'est `llm_wall_s` et `couples_per_min` qui mesurent le débit.
 
+### Tests avant un run et pipeline Argo {#sec-tests}
+
+**Tests.** Avant un run, une suite de tests (`uv run pytest --reel`) vérifie les accès (S3, llm.lab,
+Serper), puis classe quelques magasins avec de vrais appels : un run complet, une reprise et une
+réutilisation de sorties (@sec-cache, @sec-cache-sorties). Le nombre d'appels est plafonné. Un accès S3
+expiré, une clé absente ou un modèle indisponible arrête les tests avant toute dépense. Les mêmes vérifications tournent hors réseau avec un faux
+modèle (`uv run pytest`). Les tests contrôlent que la chaîne fonctionne, pas la qualité du codage, qui se
+mesure par l'annotation humaine (@sec-annotation).
+
+**Pipeline Argo.** Un modèle Argo Workflows (`argo/codif-shop-types.yaml`) enchaîne trois étapes :
+
+1. la vérification de l'entrée (fichier, colonnes, runs à réutiliser), puis les tests ;
+2. la partie gratuite du run : réutilisation de sorties précédentes si elle est demandée, puis règles
+   regex (`--no-llm`). Les lignes non codées restent en attente ;
+3. la partie payante : le même run est repris (`--resume`) et n'envoie au LLM que les lignes en attente.
+
+Les lignes codées par la regex et celles du LLM sont donc traitées à part, mais restent dans le même run
+et la même sortie : il n'y a pas de fichiers à découper puis à fusionner. Si des lignes finissent en
+erreur, Argo relance la troisième étape, qui ne refait que celles-là.
+
 ### Échantillonnage reproductible {#sec-echantillonnage}
 
 `sampling.draw_sample` trie les lignes par `md5(graine || '-' || ID)` et garde les premières :

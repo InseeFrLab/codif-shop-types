@@ -56,6 +56,8 @@ UTILISATION
     uv run run.py data/shops.parquet --limit 5 --runs-dir data/runs   # essai local, au plus 5 appels LLM
     uv run run.py $S3/<fichier>.parquet --cache <run_id> <run_id>               # reprend les réponses LLM de ces runs
     uv run run.py $S3/<fichier>.parquet --cache "$S3/runs/*/*_coded.parquet"   # … ou de tous les runs
+    En deux temps (pipeline Argo, argo/codif-shop-types.yaml) : --no-llm crée le run avec le cache et les
+    regex seulement, puis --resume n'envoie au LLM que les lignes restées en attente.
 
 PRÉREQUIS pour les appels LLM : .env rempli (LLM_LAB_*), et fournisseur de recherche disponible
     (SearXNG lancé via ./common/setup_searxng.sh, ou SERPER_API_KEY renseignée).
@@ -65,6 +67,7 @@ import argparse
 import collections
 import json
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -99,6 +102,8 @@ FLOAT_COLUMNS = ("llm_duration_s", "llm_inference_s", "llm_search_s")
 RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DEFAULT_NOMENCLATURE,
                "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False,
                "cache": None, "cache_methods": ["llm"], "cache_websearch": False}
+
+EXIT_INCOMPLETE = 3  # code retour de --fail-if-incomplete (1 : erreur, 2 : mauvaise option, par argparse)
 
 
 # --------------------------------------------------------------------------------------
@@ -321,6 +326,13 @@ def build_metrics(previous: dict | None, run_id: str, model: str, workers: int, 
     return metrics
 
 
+def write_summary(folder: str, values: dict) -> None:
+    """Un fichier texte par valeur : le format des paramètres de sortie d'une étape Argo."""
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    for name, value in values.items():
+        (Path(folder) / name).write_text(str(value), encoding="utf-8")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Code les enseignes d'un fichier Parquet : regex d'abord, LLM + recherche web ensuite.")
     ap.add_argument("input", nargs="?", help="fichier Parquet, s3:// ou local : libellé de l'enseigne et commune (absent avec --resume)")
@@ -350,6 +362,11 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="affiche les comptes et le nombre d'appels LLM prévus, sans rien appeler ni écrire")
     ap.add_argument("--limit", type=int, help="nombre maximal d'appels LLM (couples libellé/commune distincts) ; le reste reste en 'pending'")
     ap.add_argument("--workers", type=int, default=4, help="appels LLM en parallèle (défaut 4)")
+    ap.add_argument("--summary-dir", metavar="DOSSIER",
+                    help="écrit dans ce dossier local, une fois la sortie écrite, un fichier par valeur : run_id, n_cache et n_regex "
+                         "(lignes), n_llm (couples encore à classer par le LLM) ; pour enchaîner des étapes (Argo)")
+    ap.add_argument("--fail-if-incomplete", action="store_true",
+                    help=f"code retour {EXIT_INCOMPLETE} s'il reste des lignes en attente ou en erreur (0 par défaut)")
     args = ap.parse_args()
 
     # 0. Run : nouveau, ou reprise d'un run existant
@@ -463,8 +480,9 @@ def main() -> int:
         except (ValueError, RuntimeError) as e:
             print(f"Erreur : {e}.", file=sys.stderr)
             return 1
-    if not args.resume:
+    if not args.resume or will_call:  # reprise : réécrit à l'identique, pour échouer avant tout appel si l'écriture est refusée
         write_run_info(con, run_dir, {"run_id": run_id, **params, "complete": False})
+    if not args.resume:
         log(f"Run {run_id} : {run_dir}/")
 
     # 4. Passe LLM ; les lignes du cache local pas encore exportées partent au prochain checkpoint
@@ -517,6 +535,12 @@ def main() -> int:
               f"(colonne coherence_codes) :", file=sys.stderr)
         print("\n".join(resume(divergents, 10)), file=sys.stderr)
 
+    if args.summary_dir:
+        write_summary(args.summary_dir, {
+            "run_id": run_id, "n_cache": sum(1 for r in regex_results if r is None), "n_regex": status_counts["code"],
+            "n_llm": sum(1 for k in keys if k not in llm_results or llm_results[k]["error"]),
+        })
+
     # 5 bis. Consommation (temps, tokens), cumulée sur les sessions du run, dans metrics.json
     if will_call:
         ended_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -537,7 +561,7 @@ def main() -> int:
     if n_pending or n_error:
         log(f"\nRun incomplet ({n_pending} ligne(s) en attente, {n_error} en erreur) : cache gardé.\n"
             f"  Pour reprendre : {resume_cmd}")
-        return 0
+        return EXIT_INCOMPLETE if args.fail_if_incomplete else 0
     n_written = con.execute("SELECT count(*) FROM read_parquet(?)", [output]).fetchone()[0]
     if n_written != len(labels):
         log(f"\nATTENTION : la sortie a {n_written} lignes au lieu de {len(labels)} : cache gardé.\n"
@@ -551,5 +575,12 @@ def main() -> int:
     return 0
 
 
+def stop_like_ctrl_c(signum, frame) -> None:
+    """SIGTERM (arrêt d'un pod Argo) : comme Ctrl+C, les réponses déjà obtenues sont écrites dans le dossier du run."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # uv transmet le signal une seconde fois
+    raise KeyboardInterrupt
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_like_ctrl_c)
     sys.exit(main())

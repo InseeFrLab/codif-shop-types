@@ -1,4 +1,6 @@
-# Tests du pipeline : liste des tests à mettre en place
+# Tests du pipeline
+
+Lancement : `uv run pytest` (hors réseau), `--reseau` (accès, gratuit), `--reel` (tout, payant, avant chaque run). Les numéros ci-dessous sont ceux des fonctions `test_NN_…`.
 
 Ces tests vérifient deux choses :
 
@@ -73,10 +75,21 @@ Le fichier de test du dépôt, `data/shops.parquet` (14 lignes), envoie 10 coupl
 Estimation pour un lancement complet :
 
 - **LLM :** environ 5 couples (1 pour le test 14, 2 pour le test 15, 2 pour le test 16, aucun pour le test 17).
-- **Serper :** au moins une recherche par couple. Un couple peut en faire plusieurs, jusqu'à 5 tours d'appels d'outils, d'où environ 5 à 15 recherches, en comptant celle du test 12.
+- **Serper :** au moins une recherche par couple. Un couple peut en faire plusieurs, jusqu'à 5 tours d'appels d'outils, d'où environ 6 à 16 recherches, en comptant celle du test 12.
 
-## Points à décider
+## Décisions
 
-- **Plafonds :** une proposition est de 10 couples envoyés au LLM et 20 recherches Serper par lancement.
-- **Dossier de test sur le S3 :** une proposition est un dossier `tests/` à côté de `runs/`, vidé à chaque lancement.
-- **Enseigne de référence du test 14 :** laquelle, et avec quel code attendu ?
+- **Plafonds** : 10 couples envoyés au LLM, 40 appels au modèle et 20 recherches Serper par lancement. Le client du modèle peut refaire une fois un appel en échec : ce second envoi n'est pas compté.
+- **Ordre** : les tests gratuits (1 à 9, et la lecture du crédit du test 12) passent avant les tests payants. Si un accès échoue, aucun appel payant n'est fait. Seule exception : une clé Serper refusée n'est constatée qu'à la vraie recherche du test 12, après les deux ou trois appels au modèle des tests 10 et 11.
+- **Dossier de test sur le S3** : `tests/` à côté de `runs/`, avec un sous-dossier par lancement, supprimé à la fin. Deux lancements simultanés ne s'effacent pas l'un l'autre. Les restes de plus de 24 h (lancement tué) sont supprimés au lancement suivant.
+- **Enseigne de référence du test 14** : MOBILITES GINKO, à Besançon, code attendu 651. Un autre code valide donne une alerte, pas un échec.
+- **Entrée réduite des tests 15 à 17** : SUPER U (regex), MK2 (LLM), ELEPHANT BLEU (regex), MOBILITES GINKO (LLM). Elle est définie dans `outils.py` et écrite sur le S3 à chaque lancement.
+
+## Écarts avec la liste
+
+- **Test 1** : `AWS_SESSION_TOKEN` vide donne une alerte, pas un échec. C'est normal avec un compte de service du SSP Cloud ; le test 3 vérifie l'accès réel.
+- **Test 11** : si llm.lab ignorait `tool_choice="required"` au lieu de le refuser, les lignes ne tomberaient pas en erreur : elles seraient codées sans recherche. Le test vérifie donc qu'un appel d'outil est bien renvoyé.
+- **Test 12** : le crédit restant vient d'une adresse que Serper ne documente pas (`/account`). Si elle ne répond pas, le bilan affiche « inconnu », sans échec.
+- **Test 13** : le titre et l'adresse sont exigés pour chaque résultat, l'extrait pour au moins un.
+- **Tests 14 et 15** : une recherche Serper en échec compte comme une recherche dans la sortie de `run.py`. Les tests exigent une recherche réussie.
+- **Ajout** : les tests 15 à 17 sont aussi rejoués hors réseau avec un faux LLM (`test_0_hors_reseau.py`), avec ceux du garde-fou de coût et du découpage en deux temps utilisé par Argo.
