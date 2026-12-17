@@ -211,8 +211,8 @@ def test_nombre_de_resultats(banc, insatiable, monkeypatch):
         return fausse_recherche(query, max_results)
     monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(recherche))
     insatiable.demandes[:] = [15, 50, None, "dix", 0, "8"]
-    r = banc.lancer("--limit", "1", "--max-searches", "6")  # --max-results : 15 par défaut
-    assert recus == [15, 15, 5, 5, 5, 8]
+    r = banc.lancer("--limit", "1", "--max-searches", "6")  # --max-results : 10 par défaut
+    assert recus == [10, 10, 5, 5, 5, 8]
     assert [s["nb_demandes"] for s in json.loads(r.par_id()[IDS_LLM[0]]["trace_json"])] == recus
     recus.clear()
     banc.lancer("--limit", "1", "--max-searches", "1", "--max-results", "2")  # maximum sous la valeur par défaut

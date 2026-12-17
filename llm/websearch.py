@@ -53,7 +53,7 @@ load_dotenv()
 
 # Valeurs par défaut des limites de recherche, réglables à chaque run (--max-searches, --max-results).
 MAX_SEARCHES = 3  # recherches par enseigne ; ensuite, le modèle doit répondre (pas de boucle sans fin)
-MAX_RESULTS = 15  # résultats que le modèle peut demander pour une recherche
+MAX_RESULTS = 10  # résultats que le modèle peut demander pour une recherche (Serper n'en renvoie pas plus)
 DEFAULT_RESULTS = 5  # résultats d'une recherche quand le modèle ne précise rien
 
 # Description de l'outil, envoyée au modèle à chaque requête. C'est ce texte qui

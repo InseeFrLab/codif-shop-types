@@ -41,7 +41,7 @@ spec:
 
       # Nombre maximal de résultats que le modèle peut demander pour une recherche. Il en reçoit 5 s'il ne précise rien
       - name: max-results
-        value: "15"
+        value: "10"
 
       # Appels au LLM en parallèle (llm.lab est partagé)
       - name: workers

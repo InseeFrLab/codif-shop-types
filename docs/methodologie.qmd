@@ -101,7 +101,9 @@ entrée Parquet (libellé, commune)
 3. **LLM et recherche web** (`llm/classification.py`, `llm/websearch.py`). Le prompt contient le
    contexte de l'enquête, la nomenclature avec ses exemples annotés, le libellé, la commune, les
    consignes de recherche, les pièges d'interprétation et les règles de choix. Le modèle peut appeler
-   l'outil `web_search` plusieurs fois avant de répondre, 3 au plus par défaut (@sec-function-calling).
+   l'outil `web_search` plusieurs fois avant de répondre, 3 au plus par défaut, et choisit le nombre
+   de résultats de chaque recherche : 5 par défaut, 10 au plus
+   (@sec-function-calling, @sec-fournisseurs).
 4. **Validation.** La réponse doit contenir un JSON dont le code existe dans la nomenclature. Sinon,
    la ligne passe en `method=error`. Chaque réponse valide est ajoutée au cache.
 5. **Cohérence** (`common/coherence.py`). Les libellés équivalents qui ont reçu des codes différents
@@ -391,11 +393,15 @@ enseignes, surtout les plus difficiles. Le total se situe donc plutôt autour de
 **Le nombre de résultats.** Par défaut, une recherche donne les 5 premiers résultats, dans l'ordre de
 Google : des tests ont montré que des résultats supplémentaires semblent ajouter du bruit plutôt que du
 signal. Le modèle peut toutefois en demander plus, avec l'argument `num_results` de l'outil, dans la
-limite fixée pour le run (`--max-results`, 15 par défaut). Le prompt lui demande de le faire seulement
-quand les premiers résultats sont hors sujet ou mélangent plusieurs établissements du même nom. Sur
-l'essai réalisé, Serper ne renvoie pas plus de 10 résultats par appel, même quand on lui en demande 15,
-et l'appel coûte toujours 1 crédit. Chaque résultat supplémentaire allonge aussi le texte lu par le
-modèle.
+limite fixée pour le run (`--max-results`, 10 par défaut). Le prompt lui demande de le faire seulement
+quand les premiers résultats sont hors sujet ou mélangent plusieurs établissements du même nom.
+Chaque résultat supplémentaire allonge aussi le texte lu par le modèle.
+
+**Pas plus de 10 résultats avec Serper.** Serper ne donne que les 10 premiers résultats de Google, soit
+la première page : sur l'essai réalisé, une demande de 15 résultats en a renvoyé 10, pour 1 crédit. C'est
+pourquoi `--max-results` vaut 10 par défaut : avec Serper, le régler plus haut ne donne pas plus de
+résultats. Aller au-delà demanderait un second appel (page 2 de Google), donc un second crédit, ce que le
+programme ne fait pas.
 
 **La commune n'est qu'un mot de la requête.** La commune est simplement écrite dans la requête
 (`L'ATELIER Malakoff`) : elle ne sert pas à indiquer au moteur d'où chercher. Serper accepte un
@@ -491,8 +497,11 @@ qu'un numéro de département.
 Le prompt donne ensuite des consignes sur trois points :
 
 - **la recherche web** : chercher au moins une fois (ou seulement en cas de doute, si la recherche
-  n'est pas imposée, @sec-recherche-obligatoire), écrire le nom exact suivi de la commune sans mot ajouté, et ne relancer
-  une recherche que si la première ne permet pas de conclure ;
+  n'est pas imposée, @sec-recherche-obligatoire), écrire le nom exact suivi de la commune sans mot
+  ajouté, ne demander plus de 5 résultats que si les premiers sont hors sujet ou mélangent des
+  homonymes, et ne relancer une recherche (3 au plus par défaut) que si les précédentes ne permettent
+  pas de conclure : avec une variante de la requête inspirée des résultats déjà lus, ou la même
+  requête avec plus de résultats ;
 - **les pièges d'interprétation** : se demander quelle dépense le ménage a réellement faite, par
   exemple distinguer un magasin de produits pour coiffeurs d'un salon de coiffure, ou un club d'un
   magasin (@sec-pieges) ;
@@ -701,9 +710,23 @@ transmis par l'équipe métier BdF (`liste_magasins_a_coder`). Ces lignes ont é
 pipeline (qwen3-8-27b, recherche web Serper obligatoire, nomenclature avec exemples annotés, règles
 de tiers A et B), puis annotées par un humain du 4 au 8 décembre 2026, dans l'ordre du fichier, avec
 l'application d'annotation (@sec-annotation). Les annotations sont sur le S3, dans
-`runs/run_04122026_1512_18_8d88/annotations/`. Aucune modification des règles regex ou du prompt
-n'a été faite à la suite de l'analyse de ces annotations : les chiffres ci-dessous mesurent le
-pipeline tel qu'il était lors du run.
+`runs/run_04122026_1512_18_8d88/annotations/`. Les chiffres ci-dessous mesurent le pipeline tel
+qu'il était lors du run.
+
+::: {.callout-warning title="Des résultats un peu périmés"}
+Le pipeline a changé depuis ce run, sans nouvelle annotation :
+
+- **la boucle de recherche web** : le maximum de 3 recherches, déjà écrit dans le prompt, est
+  désormais imposé par le programme (le modèle pouvait auparavant en faire davantage). Le modèle
+  choisit aussi le nombre de résultats de chaque recherche (5 par défaut, comme lors du run, et
+  jusqu'à 10) (@sec-function-calling) ;
+- **le prompt** : consignes sur le nombre de résultats et sur les recherches suivantes (variante de
+  la requête inspirée des résultats déjà lus, ou même requête avec plus de résultats) ;
+- **une règle regex** : DOUKA est désormais codé 115 (« Douka ») et non plus 114.
+
+Ces chiffres donnent donc un ordre de grandeur. Pour mesurer la qualité du pipeline actuel, il faut
+recoder et annoter un échantillon.
+:::
 
 | Méthode | Lignes | Juste | Faux | Doute |
 |---|---|---|---|---|
