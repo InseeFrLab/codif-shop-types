@@ -165,9 +165,17 @@ Règles complètes : [méthodologie, « Réutiliser les sorties de runs précéd
 
 ```bash
 # Clés llm.lab et Serper, compte de service S3 : lus dans le .env, où ils doivent tous être remplis, sans
-# guillemets. Même commande pour les mettre à jour.
-kubectl create secret generic secret-codif-shops --from-env-file=.env --dry-run=client -o yaml | kubectl apply -f -
+# guillemets.
+kubectl create secret generic secret-codif-shops --from-env-file=.env
 kubectl apply -f argo/codif-shop-types.yaml     # à refaire quand ce fichier change
+```
+
+Après une modification du `.env`, supprimer le secret puis le recréer (`create` refuse un secret qui
+existe déjà) :
+
+```bash
+kubectl delete secret secret-codif-shops
+kubectl create secret generic secret-codif-shops --from-env-file=.env
 ```
 
 **Lancement** : remplir [argo/parametres.yaml](argo/parametres.yaml) (fichier à coder, cache, tests, modèle…), puis :
@@ -182,6 +190,16 @@ Les deux fichiers ont des rôles différents, comme la définition d'une fonctio
 |---|---|---|
 | `codif-shop-types.yaml` (`WorkflowTemplate`) | Définit les étapes. L'installer ne lance rien | `kubectl apply`, une fois, puis à chaque modification du fichier |
 | `parametres.yaml` (`Workflow`) | Lance un run de ce pipeline, avec ses valeurs | `kubectl create`, à chaque run |
+
+Les deux commandes envoient un fichier au cluster, mais ne font pas la même chose :
+
+- `kubectl apply` **installe ou met à jour** un objet qui a un nom fixe. Le modèle s'appelle toujours
+  `codif-shop-types` : le premier `apply` le crée, les suivants le remplacent par la nouvelle version.
+  On peut le relancer sans risque.
+- `kubectl create` **crée un nouvel objet** à chaque appel. `parametres.yaml` n'a pas de nom fixe mais
+  un préfixe (`generateName: codif-shop-types-`). Kubernetes y ajoute un suffixe au hasard
+  (`codif-shop-types-h8bhm`), donc chaque `create` lance un nouveau workflow. `apply` refuse un tel
+  fichier, car il ne saurait pas quel objet mettre à jour.
 
 On peut aussi lancer un run sans `parametres.yaml`, depuis l'interface Argo : *Workflow Templates* → `codif-shop-types` → *Submit*, et remplir les champs.
 
