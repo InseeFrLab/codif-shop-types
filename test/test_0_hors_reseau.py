@@ -311,6 +311,36 @@ def test_plafond(banc, quoi):
     assert banc.garde.compte == avant
 
 
+def test_bilan():
+    """Le détail par test s'additionne aux totaux ; sans --reel, le bilan dit qu'il n'y a eu aucune dépense."""
+    garde = Garde(dict(outils.PLAFONDS))
+    def appel(client, stats, **_):
+        return Objet(usage=Objet(total_tokens=100))
+    for test, quoi, n in (("test_15_petit_run_complet", "couples", 2), ("test_15_petit_run_complet", "appels", 4),
+                          ("test_12_recherche", "recherches", 1), ("test_15_petit_run_complet", "recherches", 2)):
+        garde.test_courant = test
+        for _ in range(n):
+            if quoi == "appels":
+                garde.appel(appel)(None, None)
+            elif quoi == "recherches":
+                garde.recherche(lambda q, n: {"credits": 1})("q", 10 if test.startswith("test_15") else 5)
+            else:
+                garde.couple(lambda *_: None)()
+    garde.depenses("test_17_cache")
+    garde.credit_lu, garde.credit_debut, garde.credit_fin = True, 51586, 51583
+    lignes = [t for t, _ in outils.lignes_du_bilan(garde, True, "reel", 0, ["crédit bas"])]
+    texte = "\n".join(lignes)
+    assert "Magasins envoyés au LLM      2   (plafond 10)" in texte and "400 tokens" in texte and "3 crédit(s)" in texte
+    detail = [ligne.split() for ligne in lignes if ligne.startswith("  1")]
+    assert [d[0] for d in detail] == ["12", "15", "17"]  # dans l'ordre des tests
+    assert detail[1][-6:] == ["2", "4", "400", "2", "10,", "10"]
+    assert "Crédit Serper : 51 586 au début, 51 583 à la fin." in texte and "  - crédit bas" in texte
+
+    rien = outils.lignes_du_bilan(Garde(dict.fromkeys(outils.PLAFONDS, 0)), False, "reseau", 8, [])
+    assert [t for t, _ in rien] == ["Aucune dépense : niveau « reseau », 8 test(s) payant(s) ou réseau non lancé(s). "
+                                    "Avant un run : uv run pytest --reel", "", "Alertes : aucune."]
+
+
 def test_sans_reel_rien_ne_part():
     garde = Garde(dict.fromkeys(outils.PLAFONDS, 0))
     for enveloppe, args in ((garde.couple, ([],)), (garde.appel, (None, None)), (garde.recherche, ("q", 5))):

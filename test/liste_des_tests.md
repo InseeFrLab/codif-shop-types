@@ -68,7 +68,7 @@ Le fichier de test du dépôt, `data/shops.parquet` (14 lignes), envoie 10 coupl
 ## Maîtrise du coût
 
 18. **Plafonds globaux :** un nombre maximal d'appels au LLM et de recherches Serper par lancement des tests. Une fois le plafond atteint, les tests s'arrêtent au lieu de consommer.
-19. **Bilan de consommation** affiché à la fin : couples envoyés au LLM, tokens, recherches Serper et crédit Serper restant.
+19. **Bilan de consommation** affiché à la fin : couples envoyés au LLM, appels au modèle, tokens, recherches Serper, avec leur détail par test et le nombre de résultats demandés à chaque recherche, crédit Serper au début et à la fin, et résultat du test 14.
 20. **Lancement séparé :** les tests avec de vrais appels se lancent explicitement, à part des tests sans réseau, qui restent gratuits et peuvent tourner à chaque modification.
 21. **Nettoyage :** les tests suppriment leur dossier sur le S3 à la fin, même en cas d'échec.
 
@@ -87,7 +87,7 @@ Estimation pour un lancement complet :
 
 ## Écarts avec la liste
 
-- **Test 1** : `AWS_SESSION_TOKEN` vide donne une alerte, pas un échec. C'est normal avec un compte de service du SSP Cloud ; le test 3 vérifie l'accès réel.
+- **Test 1** : `AWS_SESSION_TOKEN` n'est pas exigé : il est vide avec un compte de service du SSP Cloud. Le test 3 vérifie l'accès réel, et son message d'échec signale un jeton vide.
 - **Test 11** : si llm.lab ignorait `tool_choice="required"` au lieu de le refuser, les lignes ne tomberaient pas en erreur : elles seraient codées sans recherche. Le test vérifie donc qu'un appel d'outil est bien renvoyé.
 - **Test 12** : le crédit restant vient d'une adresse que Serper ne documente pas (`/account`). Si elle ne répond pas, le bilan affiche « inconnu », sans échec.
 - **Test 13** : le titre et l'adresse sont exigés pour chaque résultat, l'extrait pour au moins un.

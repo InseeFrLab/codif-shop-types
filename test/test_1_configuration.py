@@ -23,11 +23,10 @@ def test_01_identifiants_serper():
     verifier_presentes("SERPER_API_KEY")
 
 
-def test_01_identifiants_s3(garde):
+def test_01_identifiants_s3():
+    # AWS_SESSION_TOKEN n'est pas exigé : il est vide avec un compte de service. Le test 3 vérifie l'accès,
+    # et son message d'échec signale un jeton vide.
     verifier_presentes("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ENDPOINT_URL")
-    if not os.getenv("AWS_SESSION_TOKEN"):
-        # Normal avec un compte de service (identifiants permanents). Sinon, le test 3 échouera.
-        garde.alertes.append("AWS_SESSION_TOKEN est vide : normal avec un compte de service ; le test 3 (--reseau) vérifie l'accès")
 
 
 def test_02_env_hors_de_git():

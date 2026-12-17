@@ -65,7 +65,12 @@ class Garde:
         self.arret: str | None = None  # une fois rempli, tout nouvel appel est refusé
         self.quand_arret = lambda motif: None  # ex. arrêter la session pytest
         self.alertes: list[str] = []  # affichées dans le bilan
-        self.credit_restant: str | None = None
+        self.credit_debut: int | None = None  # lu par le test 12 ; None : inconnu
+        self.credit_fin: int | None = None  # relu à la fin, après les recherches
+        self.credit_lu = False  # le test 12 a essayé de lire le crédit
+        self.test_courant: str | None = None  # dépenses attribuées à ce test (fixé par conftest.py)
+        self.detail: dict[str, dict] = {}  # test -> ses dépenses, pour le détail du bilan
+        self.resultat_14: str | None = None
         self._verrou = threading.Lock()
         self._en_vol = 0
 
@@ -73,8 +78,13 @@ class Garde:
         self.arret = self.arret or motif
         self.quand_arret(motif)
 
-    def reserver(self, quoi: str) -> None:
-        """À appeler AVANT chaque appel payant."""
+    def depenses(self, test: str | None) -> dict:
+        """Dépenses d'un test (créées au besoin) ; un dictionnaire jetable hors d'un test."""
+        vide = dict.fromkeys(PLAFONDS, 0) | {"tokens": 0, "resultats": []}
+        return vide if test is None else self.detail.setdefault(test, vide)
+
+    def reserver(self, quoi: str) -> str | None:
+        """À appeler AVANT chaque appel payant. Renvoie le test auquel l'appel est attribué."""
         with self._verrou:
             if self.arret:
                 raise PlafondAtteint(f"appel refusé, tests arrêtés : {self.arret}", pytrace=False)
@@ -84,6 +94,9 @@ class Garde:
                 self.arreter(f"plafond de {self.plafonds[quoi]} {quoi} atteint")
                 raise PlafondAtteint(self.arret, pytrace=False)
             self.compte[quoi] += 1
+            test = self.test_courant
+            self.depenses(test)[quoi] += 1
+            return test
 
     @contextlib.contextmanager
     def _vol(self):
@@ -103,7 +116,7 @@ class Garde:
 
     def appel(self, create):
         def enveloppe(client, stats, **kwargs):
-            self.reserver("appels")
+            test = self.reserver("appels")  # un thread en retard reste attribué à son test
             with self._vol():
                 try:
                     reponse = create(client, stats, **kwargs)
@@ -112,13 +125,17 @@ class Garde:
                     raise
                 usage = getattr(reponse, "usage", None)
                 with self._verrou:
-                    self.tokens += getattr(usage, "total_tokens", 0) or 0
+                    n = getattr(usage, "total_tokens", 0) or 0
+                    self.tokens += n
+                    self.depenses(test)["tokens"] += n
             return reponse
         return enveloppe
 
     def recherche(self, search):
         def enveloppe(query, max_results):
-            self.reserver("recherches")
+            test = self.reserver("recherches")
+            with self._verrou:
+                self.depenses(test)["resultats"].append(max_results)
             with self._vol():
                 trouve = search(query, max_results)
                 with self._verrou:
@@ -138,6 +155,65 @@ class Garde:
         fin = time.monotonic() + delai
         while self._en_vol and time.monotonic() < fin:
             time.sleep(0.2)
+
+
+# --------------------------------------------------------------------------------------
+# Bilan (test 19)
+# --------------------------------------------------------------------------------------
+ZERO_ATTENDU = {"test_17_cache"}  # affiché même sans dépense : c'est ce que vérifie le test
+LIBELLES = {  # tests qui peuvent dépenser, dans l'ordre du bilan
+    "test_10_appel_minimal": "10  réponse minimale du LLM", "test_11_outil_obligatoire": "11  appel d'outil imposé",
+    "test_12_recherche": "12  recherche Serper",
+    "test_14_enseigne_connue": "14  enseigne connue", "test_15_petit_run_complet": "15  petit run complet",
+    "test_16_reprise": "16  reprise d'un run", "test_17_cache": "17  réutilisation (--cache)",
+}
+
+
+def nombre(n) -> str:
+    return "inconnu" if n is None else f"{n:,}".replace(",", " ")
+
+
+def lignes_du_bilan(garde: Garde, reel: bool, niveau: str, non_lances: int, alertes: list[str]) -> list[tuple[str, str | None]]:
+    """Lignes du bilan final, chacune avec sa couleur (None, "red" ou "yellow")."""
+    lignes = []
+    if garde.arret:
+        lignes += [(f"Tests arrêtés : {garde.arret}", "red"), ("", None)]
+    if reel:
+        c, p = garde.compte, garde.plafonds
+        lignes += [
+            ("Dépenses réelles de ce lancement (les tests s'arrêtent si un plafond est atteint)", None),
+            (f"  Magasins envoyés au LLM  {c['couples']:5}   (plafond {p['couples']})", None),
+            (f"  Appels au modèle         {c['appels']:5}   (plafond {p['appels']})   {nombre(garde.tokens)} tokens", None),
+        ]
+        if garde.sans_decompte:
+            lignes.append((f"    dont {garde.sans_decompte} appel(s) en erreur, dont les tokens ne sont pas comptés", "yellow"))
+        lignes.append((f"  Recherches Serper        {c['recherches']:5}   (plafond {p['recherches']})   "
+                       f"{nombre(garde.credits)} crédit(s)", None))
+        depense = lambda d: d["couples"] or d["appels"] or d["recherches"]  # noqa: E731
+        tests = sorted((t for t, d in garde.detail.items() if depense(d) or t in ZERO_ATTENDU), key=lambda t: (list(LIBELLES).index(t) if t in LIBELLES else len(LIBELLES), t))
+        if tests:
+            lignes += [("", None), (f"{'Détail par test':31}{'magasins':>9}{'appels':>8}{'tokens':>9}{'recherches':>12}"
+                                    "  résultats demandés par recherche", None)]
+            for t in tests:
+                d = garde.detail[t]
+                lignes.append((f"  {LIBELLES.get(t, t)[:29]:29}{d['couples']:9}{d['appels']:8}{nombre(d['tokens']):>9}"
+                               f"{d['recherches']:12}  {', '.join(map(str, d['resultats']))}", None))
+        if garde.resultat_14:
+            lignes += [("", None), (f"Résultat du test 14 : {garde.resultat_14}", None)]
+    else:
+        lignes.append((f"Aucune dépense : niveau « {niveau} », {non_lances} test(s) payant(s) ou réseau non lancé(s). "
+                       "Avant un run : uv run pytest --reel", "yellow"))
+    if garde.credit_lu or garde.credit_fin is not None:
+        debut = nombre(garde.credit_debut)
+        texte = (f"Crédit Serper : {debut} au début, {nombre(garde.credit_fin)} à la fin." if garde.credit_fin is not None
+                 else f"Crédit Serper restant : {debut}.")
+        lignes += [("", None), (texte, None)]
+    lignes.append(("", None))
+    if alertes:
+        lignes += [("Alertes :", "yellow")] + [(f"  - {a}", "yellow") for a in alertes]
+    else:
+        lignes.append(("Alertes : aucune.", None))
+    return lignes
 
 
 def lire_credit() -> tuple[int | None, int | None]:
@@ -402,4 +478,7 @@ def expliquer_s3(e: Exception) -> str:
         cause = "accès refusé (403) : identifiants expirés, ou sans droits sur le bucket du projet"
     else:
         cause = "S3 injoignable ou en erreur"
+    if not os.getenv("AWS_SESSION_TOKEN"):
+        cause += ("\n(AWS_SESSION_TOKEN est vide : normal avec un compte de service, mais pas avec les identifiants "
+                  "temporaires d'un service du SSP Cloud)")
     return f"{cause}\n{type(e).__name__}: {texte[:500]}"

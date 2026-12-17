@@ -20,6 +20,8 @@ def test_14_enseigne_connue(nomenclature, exemples, garde):
     assert str(r["justification"]).strip(), "justification vide"
     vides = [c for c in ("tokens", "prompt_tokens", "completion_tokens", "duration_s", "inference_s", "search_s") if not r[c] > 0]
     assert not vides, f"mesures vides : {vides}"
+    garde.resultat_14 = f"{ENSEIGNE_TEST} ({COMMUNE_TEST}) codé {r['code']} « {nomenclature[r['code']]} », confiance {r['confidence']}" + (
+        ", comme attendu." if r["code"] == CODE_ATTENDU else f", au lieu de {CODE_ATTENDU} (voir l'alerte).")
     if r["code"] != CODE_ATTENDU:
         garde.alertes.append(f"{ENSEIGNE_TEST} ({COMMUNE_TEST}) codé {r['code']} « {nomenclature[r['code']]} » au lieu de {CODE_ATTENDU} "
                              f"« {nomenclature[CODE_ATTENDU]} », confiance {r['confidence']} : {r['justification']}")

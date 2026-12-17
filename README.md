@@ -54,7 +54,8 @@ uv run pytest            # hors réseau : configuration, et pipeline avec un fau
   jeton S3 a expiré, par exemple, aucun appel payant n'est fait.
 - Les fichiers de test sont écrits dans `$S3/tests/<identifiant>/`, supprimé à la fin, même après un
   échec ou un Ctrl+C.
-- Le bilan final donne la consommation, le crédit Serper restant et les alertes, qui ne sont pas des échecs.
+- Le bilan final donne les dépenses (magasins envoyés au LLM, appels au modèle, tokens, recherches Serper),
+  leur détail par test, le crédit Serper au début et à la fin, et les alertes, qui ne sont pas des échecs.
 - Seul Serper est testé, pas SearXNG : lancer ensuite le run avec `--search-provider serper`.
 
 ## Coder un fichier : `run.py`

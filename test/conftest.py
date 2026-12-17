@@ -96,6 +96,11 @@ def pytest_runtest_setup(item):
             for nom, cause in item.config.stash[NON_REMPLIS].items():
                 if nom.startswith(debut):
                     pytest.skip(PREFIXE_SAUT + cause)
+    # Test lancé : ses dépenses lui sont attribuées dans le bilan, y compris celles des fixtures qu'il
+    # crée (run_complet pour le test 15…), créées après ce hook
+    garde.test_courant = item.originalname
+    if item.get_closest_marker("reel"):
+        garde.depenses(item.originalname)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -112,32 +117,21 @@ def pytest_runtest_makereport(item, call):
 # Bilan (test 19)
 # --------------------------------------------------------------------------------------
 def pytest_terminal_summary(terminalreporter, config):
-    ecrire = terminalreporter.write_line
     terminalreporter.section("bilan")
-    if garde.arret:
-        ecrire(f"Tests arrêtés : {garde.arret}", red=True)
-    if config.getoption("reel"):
+    reel = config.getoption("reel")
+    if reel:
         if garde._en_vol:
-            ecrire(f"attente de {garde._en_vol} appel(s) encore en cours…")
+            terminalreporter.write_line(f"attente de {garde._en_vol} appel(s) encore en cours…")
             garde.attendre(float(os.getenv("LLM_LAB_TIMEOUT", "120")) * 2)
-        p = garde.plafonds
-        ecrire(f"LLM    : {garde.compte['couples']}/{p['couples']} couples, {garde.compte['appels']}/{p['appels']} appels au modèle, {garde.tokens} tokens")
-        if garde.sans_decompte:
-            ecrire(f"         dont {garde.sans_decompte} appel(s) en erreur, sans décompte de tokens", yellow=True)
-        ecrire(f"Serper : {garde.compte['recherches']}/{p['recherches']} recherches, {garde.credits} crédit(s) consommé(s)")
         if garde.compte["recherches"]:
-            credit = outils.lire_credit()[1]
-            garde.credit_restant = "inconnu" if credit is None else str(credit)
-    if garde.credit_restant is not None:
-        ecrire(f"Crédit Serper restant : {garde.credit_restant}")
+            garde.credit_fin = outils.lire_credit()[1]
+    alertes = list(garde.alertes)
     if niveau(config) != "hors réseau" and (defaut := resolve_provider()) != "serper":
-        ecrire(f"ALERTE : sans option, run.py utilise {defaut}, que ces tests ne vérifient pas : ajouter --search-provider serper "
-               "au run, ou SEARCH_PROVIDER=serper dans le .env", yellow=True)
-    for alerte in garde.alertes:
-        ecrire(f"ALERTE : {alerte}", yellow=True)
-    n = len(terminalreporter.stats.get("deselected", []))
-    if n and not config.getoption("reel"):
-        ecrire(f"Niveau « {niveau(config)} » : {n} test(s) non lancé(s). Avant un run : uv run pytest --reel", yellow=True)
+        alertes.insert(0, f"sans option, run.py utilise {defaut}, que ces tests ne vérifient pas : ajouter --search-provider "
+                          "serper au run, ou SEARCH_PROVIDER=serper dans le .env")
+    non_lances = len(terminalreporter.stats.get("deselected", []))
+    for texte, couleur in outils.lignes_du_bilan(garde, reel, niveau(config), non_lances, alertes):
+        terminalreporter.write_line(texte, **({couleur: True} if couleur else {}))
 
 
 # --------------------------------------------------------------------------------------

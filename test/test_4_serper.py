@@ -12,7 +12,7 @@ def test_12_cle_et_credit(garde):
     """Cette lecture est gratuite mais son adresse n'est pas documentée : seule la vraie recherche
     (test_12_recherche) fait foi pour la clé."""
     statut, credit = lire_credit()
-    garde.credit_restant = "inconnu" if credit is None else str(credit)
+    garde.credit_lu, garde.credit_debut = True, credit
     if credit is None:
         garde.alertes.append(f"crédit Serper illisible (HTTP {statut}) : clé refusée, ou adresse changée ; à vérifier sur https://serper.dev")
         return
