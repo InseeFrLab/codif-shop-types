@@ -22,4 +22,6 @@ data/annotations/
 
 # Rendu Quarto de la méthodologie (publié par .github/workflows/docs.yml)
 docs/_site/
+docs/presentation-harnais/index.html
+docs/presentation-harnais/.quarto/
 docs/.quarto/

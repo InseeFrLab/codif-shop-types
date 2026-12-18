@@ -276,6 +276,10 @@ uv run -m llm.nomenclature_exemples [--max 10] [--output fichier.csv] [--referen
 quarto preview docs
 quarto render docs
 
+# Présentation de 5 minutes (diapositives, non publiée) : aperçu, ou rendu en un seul fichier HTML
+quarto preview docs/presentation-harnais
+quarto render docs/presentation-harnais     # -> docs/presentation-harnais/index.html
+
 # Libellés équivalents qui ont reçu des codes différents, dans un fichier déjà codé
 uv run -m common.coherence $S3/runs/<run>/<nom>_coded.parquet [--col-label MAG_DEP] [--col-code code] [--limite 50]
 

@@ -1,0 +1,264 @@
+---
+title: "Coder des lieux d'achat avec un LLM et une recherche web"
+subtitle: "Un petit harnais sur llm.lab"
+lang: fr
+format:
+  revealjs:
+    theme: [simple, presentation.scss]
+    slide-number: true
+    embed-resources: true
+    code-line-numbers: false
+mermaid:
+  theme: neutral
+---
+
+## Le besoin
+
+- Enquête **Budget de famille** : pour chaque dépense, le ménage note un **libellé** libre et une
+  **commune**, à coder dans la **nomenclature des types de magasins** (76 postes, 3 niveaux).
+- **80 000 couples** (libellé, commune) au plus.
+- quasiment du **one-shot**.
+- en mode *quick and dirty*.
+
+
+:::: {.columns .exemples}
+::: {.column width="50%"}
+**Souvent, les règles suffisent**
+
+| Libellé · commune | Code |
+|---|---|
+| `BRICO DEPOT` · Dieppe | 222 [grande surface, maison]{.gris} |
+| `PATISSERIE` · St-Germain-des-Fossés | 121 [boulangerie-pâtisserie]{.gris} |
+| `MEDECIN` · Nancy | 611 [services de santé]{.gris} |
+| `VITO` · Lamentin | 235 [station-service]{.gris} |
+| `ILLISIBLE` · Saint-Joseph | 99 [pas un lieu d'achat]{.gris} |
+:::
+::: {.column width="50%"}
+**Sinon, il faut chercher**
+
+| Libellé · commune | Ce que ça peut être |
+|---|---|
+| `L'ATELIER` · Malakoff | restaurant ? institut ? société ? |
+| `HENRI BOUCHER` · Saint-Omer | une personne ? une boucherie ? |
+| `TAO` · Orléans | restaurant ? boutique ? |
+:::
+::::
+
+## Solution envisagée
+
+- Ce n'est pas une tâche de ML mais : mémorisation + recherche web.
+- Boucle agentique très simple (on imite un gestionnaire) :
+  - Un prompt avec la nomenclature et des instructions métier
+  - un LLM via llm.lab
+  - un outil de websearch
+
+
+
+
+
+## Le pipeline en un coup d'œil
+
+```{mermaid}
+flowchart LR
+  E["Parquet<br/>libellé + commune"] --> C["Cache<br/>runs précédents<br/>(facultatif)"]
+  C --> R["Règles regex<br/>≈ 1/3 des lignes<br/>gratuit"]
+  R -- "ambigu ou<br/>inconnu" --> L["LLM + recherche web<br/>le reste"]
+  R -- "code" --> S["Parquet codé<br/>code, justification,<br/>confiance, trace"]
+  C -- "déjà codé" --> S
+  L --> S
+```
+
+- Les **règles regex** codent ce qui est sans ambiguïté : 
+  - `CARREFOUR MARKET`, `BOULANGERIE`, `A DOMICILE` → `99`.
+- Le **LLM** ne reçoit que le reste, une fois par couple (libellé, commune) distinct.
+
+
+## Pourquoi une recherche web ?
+
+:::: {.columns}
+::: {.column width="55%"}
+**Seul, le LLM invente.**
+
+- Premier test avec websearch facultative : 
+  - `PINDER` → fast-food…
+- Sans recherche web, il se trompe **environ deux fois plus souvent**.
+:::
+::: {.column width="45%"}
+**llm.lab ne cherche pas sur le web.**
+
+- Modèles *open-weight* (Qwen) hébergés au SSP Cloud.
+- API compatible OpenAI, mais sans recherche web intégrée.
+:::
+::::
+
+::: encadre
+On donne au modèle un **outil** `web_search`, par *function calling* : le modèle demande une
+recherche, notre programme l'exécute et lui rend les résultats.
+:::
+
+::: notes
+Les premiers essais sans recherche web étaient trompeurs : le modèle répond avec assurance en
+inventant une activité plausible. llm.lab sert des modèles open-weight via une API compatible
+OpenAI, mais ne fournit pas de recherche web. Le function calling permet de combler ce manque : on
+décrit un outil au modèle, et c'est notre code qui l'exécute.
+:::
+
+## Le *function calling* {.code-dense}
+
+:::: {.columns}
+::: {.column width="35%" .etapes}
+1. **On décrit l'outil** au modèle : son nom, ce qu'il fait, ses paramètres.
+2. **Le modèle choisit** : répondre, ou demander l'outil. Il renvoie alors une demande, pas un
+   texte :
+   ```json
+   {"name": "web_search",
+    "arguments": {"query": "L'ATELIER Malakoff"}}
+   ```
+3. **Notre code exécute** la recherche, et ajoute les résultats à la conversation (rôle `tool`).
+4. **On rappelle le modèle**, qui cherche encore ou répond.
+
+::: encadre
+Le modèle n'accède jamais au web : il **demande**, notre code **exécute** et fixe les limites.
+:::
+:::
+::: {.column width="65%"}
+```python
+tools = [{"type": "function", "function": {        # ① l'outil décrit
+    "name": "web_search",
+    "description": "Recherche sur le web (titre, url, extrait).",
+    "parameters": {"type": "object", "required": ["query"],
+        "properties": {"query": {"type": "string"},
+                       "num_results": {"type": "integer", "maximum": 10}}}}}]
+
+def serper(query, n):                              # recherche web, lancée en ③
+    r = requests.post("https://google.serper.dev/search",  # Serper → Google
+                      headers={"X-API-KEY": SERPER_API_KEY},
+                      json={"q": query, "num": n, "gl": "fr", "hl": "fr"})
+    resultats = r.json()["organic"]                # titre, lien, extrait
+    return "\n\n".join(f"[{i}] {x['title']}\n{x['link']}\n{x['snippet']}"
+                       for i, x in enumerate(resultats, 1))  # lu par le modèle
+
+messages = [{"role": "user", "content": prompt}]
+for tour in range(3):                                # 3 recherches au plus
+    msg = client.chat.completions.create(            # ② le modèle choisit
+        model=MODELE, messages=messages, tools=tools,
+        tool_choice="required" if tour == 0 else "auto",
+    ).choices[0].message
+    if not msg.tool_calls:                           # pas de demande :
+        return msg.content                           # réponse finale (JSON)
+    messages.append(msg)
+    for call in msg.tool_calls:                      # ③ notre code exécute
+        args = json.loads(call.function.arguments)
+        texte = serper(args["query"], args.get("num_results", 5))
+        messages.append({"role": "tool", "tool_call_id": call.id,
+                         "content": texte})
+    # ④ tour suivant : on rappelle le modèle avec les résultats
+return client.chat.completions.create(               # maximum atteint :
+    model=MODELE, messages=messages, tools=tools,    # réponse imposée
+    tool_choice="none").choices[0].message.content
+```
+
+:::
+::::
+
+
+## La boucle agentique {.boucle}
+
+```{mermaid}
+sequenceDiagram
+  participant P as Programme Python
+  participant M as LLM (llm.lab)
+  participant S as Serper (Google)
+  P->>M: prompt + outil web_search
+  M->>P: web_search("L'ATELIER Malakoff")
+  P->>S: requête
+  S-->>P: 5 résultats
+  P->>M: résultats (message « tool »)
+  Note over M: restaurant ? institut ? société ?
+  opt Pas assez pour conclure : le modèle change sa requête
+    M->>P: web_search("L'ATELIER 104 avenue Pierre Brossolette Malakoff")
+    P->>S: requête
+    S-->>P: résultats
+    P->>M: résultats (message « tool »)
+  end
+  M->>P: JSON : code 411, confiance, justification
+```
+
+::: regles
+- 1^re^ recherche **imposée** (`tool_choice="required"`)
+- **3 recherches** au plus, puis `tool_choice="none"`
+- le modèle choisit le **nombre de résultats** (5 par défaut, 10 au plus)
+:::
+
+
+## Serper : Google en JSON {.smaller}
+
+:::: {.columns}
+::: {.column width="52%"}
+[C'est quoi ?]{.rubrique}
+
+**serper.dev**, un service commercial lancé vers 2023 : il interroge Google pour nous et renvoie
+la page de résultats en JSON (titre, lien, extrait).
+
+[Ce qu'il nous apporte]{.rubrique}
+
+- **L'index de Google**, le plus complet pour les petits commerces locaux : avis, annuaires, sites.
+- **Pas de scraping** : ni captcha, ni blocage, contrairement à SearXNG (gratuit, mais instable).
+- **Une simple requête HTTP**, sans infrastructure à maintenir.
+- **Peu cher** : environ 1 $ les 1 000 recherches.
+
+[Alternatives, a priori plus chères]{.rubrique}
+
+- **Eden AI** : une seule API française pour plusieurs moteurs de recherche.
+- **Staan** : index européen de Qwant et Ecosia, conforme au RGPD, encore incomplet.
+:::
+::: {.column width="48%"}
+[Ce que lit le modèle pour « L'ATELIER Malakoff » (3 des 5 résultats, mis en forme ici)]{.petit .gris}
+
+::: {.resultat .retenu}
+[L'ATELIER, Malakoff - 104 Avenue Pierre Brossolette - Restaurant]{.titre}
+[tripadvisor.fr]{.url}
+[Une cuisine familiale avec de très bonnes surprises. Le poisson est entier…]{.extrait}
+:::
+
+::: resultat
+[L'atelier Spa et Beauté | Institut Spa et Beauté à Malakoff]{.titre}
+[latelierspa.com]{.url}
+[HORAIRES : MARDI au SAMEDI : 10h – 19h00…]{.extrait}
+:::
+
+::: resultat
+[Siège social - EURL L'ATELIER à 92240 MALAKOFF]{.titre}
+[annuaire-entreprises.data.gouv.fr]{.url}
+[Son domaine d'activité est : activités des marchands de biens immobiliers…]{.extrait}
+:::
+
+[Restaurant, institut ou société ? 3 résultats sur 5 décrivent le restaurant. Le modèle ne lit
+que ces extraits, jamais les pages ; 10 résultats au plus par appel.]{.petit}
+:::
+::::
+
+
+## Du prototype au run complet {.smaller}
+
+:::: {.columns}
+::: {.column width="55%"}
+**Pour que ça tienne**
+
+- **Cache et reprise** : un crash ne fait rien repayer.
+- **Trace** des recherches : on relit ce que le modèle a lu.
+- **Tests** avant chaque run, avec des plafonds de dépense.
+- **Argo** en 3 étapes : tests → regex (gratuit) → LLM (payant).
+- **Application d'annotation** pour relire.
+:::
+::: {.column width="45%"}
+**Résultats** [(300 lignes annotées)]{.petit}
+
+- Près de **9 codes sur 10** justes.
+- A peu près même accuracy pour les classifications faites par LLM+ websearch.
+- Confiance self-reported informative
+- Travaux en cours...
+
+:::
+::::
+
