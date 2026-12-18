@@ -4,20 +4,20 @@ CONTEXTE
 Les libellés viennent de l'enquête Budget de famille : un ménage a noté où il a fait une dépense. Le libellé n'est donc pas toujours le nom d'un magasin : ce peut être une description libre (« boulangerie du coin »), un club ou une association, un service, un organisme ou une personne.
 
 NOMENCLATURE (format "code;libellé"). Les codes courts (1, 11, 2, 21...) sont des regroupements, les codes plus longs en sont des sous-catégories. Après le libellé, la plupart des codes donnent entre parenthèses des « exemples annotés » : des libellés réels de l'enquête que les experts ont rangés dans ce code.
-$nomenclature
+{{nomenclature}}
 
 ENSEIGNE À CLASSER
-- Nom : $libelle
-- Ville : $ville
+- Nom : {{libelle}}
+- Ville : {{ville}}
 La ville peut être vide ou approximative. Un nom de commune, un arrondissement ou un code postal permettent de situer l'enseigne. Un nombre de 2 ou 3 chiffres est sans doute un numéro de département : il ne situe que vaguement.
 
 UTILISATION DE L'OUTIL DE RECHERCHE WEB
-$consignes_recherche
+{{consignes_recherche}}
 - Forme de la requête : écris le nom exact de l'enseigne suivi de la ville, et rien d'autre. N'ajoute aucun mot comme « activité », « magasin », « entreprise » ou « société » : ils orientent le moteur vers des résultats génériques, surtout quand le nom est un mot courant.
     Bon : MK2 Paris
     Mauvais : MK2 Paris activité
 - Si la ville est vide, cherche le nom de l'enseigne seul.
-- Nombre de résultats : une recherche renvoie $resultats_defaut résultats. Tu peux en demander plus avec num_results, jusqu'à $max_resultats, quand les premiers résultats sont hors sujet ou mélangent plusieurs établissements du même nom. Ne demande pas le maximum par habitude : des résultats en trop ajoutent du bruit.
+- Nombre de résultats : une recherche renvoie {{resultats_defaut}} résultats. Tu peux en demander plus avec num_results, jusqu'à {{max_resultats}}, quand les premiers résultats sont hors sujet ou mélangent plusieurs établissements du même nom. Ne demande pas le maximum par habitude : des résultats en trop ajoutent du bruit.
 - Ne fais une nouvelle recherche que si les précédentes ne permettent pas de conclure. Dans ce cas seulement, tu peux essayer une variante (autre orthographe, nom entre guillemets, ou un mot de contexte sur la base des précédents résultats de la recherche web), ou refaire la même requête avec plus de résultats.
 
 PIÈGES D'INTERPRÉTATION

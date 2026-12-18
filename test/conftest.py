@@ -23,6 +23,7 @@ import outils  # noqa: E402  (importe run, donc charge le .env)
 from common import s3  # noqa: E402
 from common.search_providers import PROVIDERS, resolve_provider  # noqa: E402
 from llm.classification import load_examples, load_nomenclature  # noqa: E402
+from llm.prompt import charger  # noqa: E402
 
 NON_REMPLIS = pytest.StashKey[dict]()  # test -> cause, pour les tests en échec ou sautés
 PREFIXE_SAUT = "prérequis non rempli : "
@@ -59,6 +60,8 @@ def pytest_report_header(config):
 def pytest_sessionstart(session):
     if session.config.getoption("reel"):
         garde.plafonds = dict(outils.PLAFONDS)
+        # traces des vrais tests à part dans Langfuse (filtre « Environment »), avant la création du client
+        os.environ.setdefault("LANGFUSE_TRACING_ENVIRONMENT", "tests")
     garde.quand_arret = lambda motif: setattr(session, "shouldstop", motif)
     garde.installer()
     recus = set()
@@ -181,6 +184,12 @@ def nomenclature():
 @pytest.fixture(scope="session")
 def exemples():
     return load_examples()
+
+
+@pytest.fixture(scope="session")
+def prompt():
+    """Le prompt Langfuse étiqueté production, celui que lit un run par défaut (vérifié par test_L2)."""
+    return charger("langfuse")
 
 
 @pytest.fixture(scope="session")

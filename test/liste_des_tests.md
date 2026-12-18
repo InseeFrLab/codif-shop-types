@@ -15,7 +15,8 @@ Les vrais appels au LLM et à Serper consomment du crédit : leur nombre est pla
 
    - `LLM_LAB_API_KEY` et `LLM_LAB_MODEL` ;
    - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` et `AWS_ENDPOINT_URL` ;
-   - `SERPER_API_KEY`.
+   - `SERPER_API_KEY` ;
+   - `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` et `LANGFUSE_BASE_URL`.
 
    En cas d'échec, le message dit exactement laquelle manque.
 2. **Le fichier `.env` n'est pas suivi par git**, pour que la clé llm.lab ne soit jamais commitée.
@@ -31,6 +32,15 @@ Les vrais appels au LLM et à Serper consomment du crédit : leur nombre est pla
 5. **Les données d'entrée sont lisibles.** La liste des magasins à coder et au moins un échantillon existent, avec les colonnes du libellé et de la commune.
 6. **Écrire puis supprimer fonctionne.** On écrit un petit fichier dans un dossier de test du bucket, on le relit, puis on le supprime avec la commande `aws s3 rm`. C'est elle que le pipeline utilise pour effacer le cache d'un run terminé : il faut donc vérifier qu'elle est installée et qu'elle a les droits.
 7. **Le dossier des runs se liste.** La reprise (`--resume`), `--cache` avec des identifiants de run et l'application d'annotation en ont besoin.
+
+## Langfuse
+
+Ces tests portent un numéro à part (L1, L2) pour ne pas renuméroter les autres. Ils sont gratuits : ils ne font que lire.
+
+- L1. **Langfuse répond et accepte les clés** : lecture du projet des clés (`tracage.projet`, la même que celle d'un run pour les liens des traces ; pas `auth_check` du SDK, qui échoue sur le serveur du SSP Cloud : sa réponse n'a pas le champ `organization` que le SDK exige).
+- L2. **Le prompt que lira le run existe** : le prompt `classification` étiqueté `production` contient les variables `{{nomenclature}}`, `{{libelle}}` et `{{ville}}`, sa config contient les deux consignes de recherche, et il se remplit. Si la copie locale (`llm/prompts/`) en diffère, le bilan le signale : ce n'est qu'une alerte.
+
+Le premier appel payant (test 10) exige L1 et L2 : sans prompt, un run s'arrêterait avant le LLM.
 
 ## llm.lab et le modèle
 
@@ -61,7 +71,8 @@ Le fichier de test du dépôt, `data/shops.parquet` (14 lignes), envoie 10 coupl
     - la sortie est cohérente :
       - chaque code est dans la nomenclature et son libellé est le bon ;
       - une ligne codée par la regex n'a pas de colonnes `llm_*` ;
-      - une ligne codée par le LLM a fait une recherche et sa trace est lisible.
+      - une ligne codée par le LLM a fait une recherche et sa trace est lisible ;
+      - chaque ligne codée par le LLM porte la version du prompt notée dans `run.json` et, si Langfuse trace, le lien de sa trace.
 16. **La reprise ne refait pas les appels déjà faits.** On lance un run avec `--limit 1`, puis on le reprend avec `--resume`. La reprise ne fait que les appels restants, ce que confirme `metrics.json`.
 17. **`--cache` évite les appels.** Un second run avec `--cache` sur le premier n'appelle pas le LLM pour les couples déjà codés. Leur colonne `cache_source` indique le fichier d'origine.
 
@@ -92,4 +103,7 @@ Estimation pour un lancement complet :
 - **Test 12** : le crédit restant vient d'une adresse que Serper ne documente pas (`/account`). Si elle ne répond pas, le bilan affiche « inconnu », sans échec.
 - **Test 13** : le titre et l'adresse sont exigés pour chaque résultat, l'extrait pour au moins un.
 - **Tests 14 et 15** : une recherche Serper en échec compte comme une recherche dans la sortie de `run.py`. Les tests exigent une recherche réussie.
+- **Test 14** : il utilise le prompt Langfuse étiqueté `production`, comme un run, et vérifie que la version est rendue.
+- **Traces des tests** : avec `--reel`, les traces partent dans l'environnement `tests` de Langfuse (`LANGFUSE_TRACING_ENVIRONMENT`), à part de celles des runs.
+- **Ajout** : hors réseau, aucun test ne contacte Langfuse (variables `LANGFUSE_*` retirées, copie locale du prompt). Le vrai SDK y est tout de même vérifié : ses spans restent en mémoire. Ces tests contrôlent une trace par couple dans la session du run, les appels au modèle reliés à la version du prompt, les recherches avec le texte lu par le modèle, une recherche refusée en avertissement, la version figée dans `run.json` et relue à la reprise, et le refus de reprendre un run dont la copie locale du prompt a changé.
 - **Ajout** : les tests 15 à 17 sont aussi rejoués hors réseau avec un faux LLM (`test_0_hors_reseau.py`), avec ceux du garde-fou de coût et du découpage en deux temps utilisé par Argo.

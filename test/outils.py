@@ -32,6 +32,7 @@ import requests
 import llm.classification
 import llm.websearch
 import run
+from llm import tracage
 from common.run_cache import list_files, read_metrics, read_run_info
 from common.s3 import S3_DIR
 from common.search_providers import PROVIDERS
@@ -384,6 +385,11 @@ def verifier_run_complet(banc: Banc, r: Run) -> None:
     """Test 15."""
     verifier_sortie(r, banc.nomenclature)
     verifier_fin(banc, r)
+    # Version du prompt fixée dans run.json, sur chaque ligne du LLM ; lien vers sa trace si Langfuse trace
+    version = read_run_info(banc.con, r.dossier)["prompt"]["version"]
+    for x in (x for x in r.lignes if x["ID"] in IDS_LLM):
+        assert x["llm_prompt_version"] == version, f"{x['MAG_DEP']} : version du prompt {x['llm_prompt_version']} au lieu de {version}"
+        assert (x["llm_trace_url"] is not None) == tracage.actif(), f"{x['MAG_DEP']} : lien de trace {x['llm_trace_url']!r}"
     mesures = read_metrics(banc.con, r.dossier)
     assert mesures, "metrics.json absent"
     assert (mesures["sessions"], mesures["couples_called"], mesures["couples_error"]) == (1, len(IDS_LLM), 0), mesures

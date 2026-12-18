@@ -65,7 +65,7 @@ def test_09_modele_disponible(modeles):
 
 
 @pytest.mark.reel
-@pytest.mark.prerequis("01", "03", "04", "05", "06", "07", "09", "12_cle")  # premier appel payant
+@pytest.mark.prerequis("01", "03", "04", "05", "06", "07", "09", "12_cle", "L1", "L2")  # premier appel payant
 def test_10_appel_minimal(client):
     debut = time.monotonic()
     # Pas de max_tokens, comme le pipeline : un modèle qui raisonne y laisserait sa réponse.

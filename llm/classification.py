@@ -6,10 +6,12 @@ Brique réutilisable par run.py (traitement d'un fichier) et classify.py (une en
                           chargée une fois par run, puis injectée dans chaque prompt
     - load_examples     : lit les exemples annotés de la nomenclature enrichie -> {code: [exemples]}
                           (fichier construit par llm/nomenclature_exemples.py)
-    - build_prompt      : remplit le modèle de prompt (llm/prompts/classification.txt)
+    - build_prompt      : remplit le prompt (llm/prompt.py : version Langfuse, ou copie locale
+                          llm/prompts/classification.txt)
     - parse_answer      : extrait et valide le JSON renvoyé par le modèle
     - classify_with_llm : enchaîne les trois et renvoie un résultat structuré,
-                          sans jamais lever d'exception (les erreurs sont dans le résultat)
+                          sans jamais lever d'exception (les erreurs sont dans le résultat) ;
+                          chaque couple est une trace Langfuse (llm/tracage.py), si Langfuse est configuré
 """
 
 import csv
@@ -20,30 +22,16 @@ import re
 import time
 import unicodedata
 from pathlib import Path
-from string import Template
 
 from common.s3 import S3_DIR, read_bytes
+from llm import tracage
+from llm.prompt import Prompt, lire_fichier, remplir
 from llm.websearch import DEFAULT_RESULTS, MAX_RESULTS, MAX_SEARCHES, run_agent
 
-# Les chemins sont relatifs à ce fichier, pour fonctionner quel que soit le
-# dossier depuis lequel on lance la commande.
-BASE_DIR = Path(__file__).parent
-PROMPT_PATH = BASE_DIR / "prompts" / "classification.txt"
 # Nomenclature enrichie : code;libellé;exemples (voir llm/nomenclature_exemples.py).
 DEFAULT_NOMENCLATURE = f"{S3_DIR}/nmcl_magasins_exemples.csv"
 SEPARATEUR_EXEMPLES = " | "
 CONFIANCES = ("haute", "moyenne", "basse")
-
-# Consignes d'usage de la recherche web, selon le mode (variable $consignes_recherche du prompt) ;
-# {max_recherches} est remplacé par le maximum du run.
-CONSIGNES_RECHERCHE = {
-    True: "- Fais toujours au moins une recherche avant de répondre, même si tu crois connaître l'enseigne "
-          "ou si l'activité te semble évidente (nombre maximal de recherches : {max_recherches}).",
-    False: "- Si tu ne connais pas l'enseigne avec certitude, ou si le nom est ambigu, utilise l'outil "
-           "web_search (nombre maximal de recherches : {max_recherches}).\n"
-           "- Si l'activité est évidente à partir du nom, ne fais pas de recherche.",
-}
-
 
 def _read_rows(path: str | Path) -> list[dict]:
     """Lignes d'un CSV séparé par des ";" (S3 ou local), en UTF-8 ou, à défaut, en cp1252."""
@@ -73,12 +61,14 @@ def load_examples(path: str | Path = DEFAULT_NOMENCLATURE) -> dict[str, list[str
 def build_prompt(
     libelle: str, ville: str, nomenclature: dict[str, str], exemples: dict[str, list[str]] | None = None,
     force_search: bool = False, max_searches: int = MAX_SEARCHES, max_results: int = MAX_RESULTS,
+    prompt: Prompt | None = None,
 ) -> str:
-    """Remplit le modèle de prompt avec la nomenclature (et ses exemples annotés) et l'enseigne à classer.
+    """Remplit le prompt avec la nomenclature (et ses exemples annotés) et l'enseigne à classer.
 
-    Le modèle utilise la syntaxe string.Template ($nomenclature, $libelle, $ville)
-    plutôt que {} car le prompt contient lui-même des accolades (exemple de JSON).
+    `prompt` : celui du run (llm/prompt.py, chargé une fois) ; par défaut, la copie locale. Ses variables
+    s'écrivent {{nom}}, comme dans Langfuse ; les consignes de recherche viennent de sa config, selon le mode.
     """
+    prompt = prompt or lire_fichier()
     exemples = exemples or {}
     lignes = []
     for code, lib in nomenclature.items():
@@ -86,11 +76,12 @@ def build_prompt(
         if exemples.get(code):
             ligne += f" (exemples annotés : {', '.join(exemples[code])})"
         lignes.append(ligne)
-    template = Template(PROMPT_PATH.read_text(encoding="utf-8"))
-    return template.substitute(
+    consignes = prompt.consignes["obligatoire" if force_search else "libre"]
+    return remplir(
+        prompt.texte,
         nomenclature="\n".join(lignes),
         libelle=libelle,
-        consignes_recherche=CONSIGNES_RECHERCHE[force_search].format(max_recherches=max_searches),
+        consignes_recherche=remplir(consignes, max_recherches=max_searches),
         resultats_defaut=min(DEFAULT_RESULTS, max_results),
         max_resultats=max_results,
         ville=ville or "(non renseignée)",
@@ -147,8 +138,12 @@ def classify_with_llm(
     label: str, city: str, nomenclature: dict[str, str], provider: str | None = None,
     websearch: bool = True, exemples: dict[str, list[str]] | None = None, force_search: bool = False,
     max_searches: int = MAX_SEARCHES, max_results: int = MAX_RESULTS,
+    prompt: Prompt | None = None, run_id: str | None = None,
 ) -> dict:
     """Classe une enseigne avec le LLM (et la recherche web si le modèle la juge utile).
+
+    `prompt` : le prompt du run (llm/prompt.py ; par défaut, la copie locale). `run_id` : session
+    Langfuse de la trace (aucune hors d'un run).
 
     Renvoie un dictionnaire sérialisable en JSON :
       - code, confidence, justification : le résultat (code None en cas d'échec ; confidence =
@@ -159,8 +154,11 @@ def classify_with_llm(
       - duration_s          : durée totale du classement, en secondes, dont inference_s (attente
                               du modèle) et search_s (attente des recherches web) ;
       - model, provider     : modèle LLM et fournisseur de recherche utilisés ;
+      - prompt_version      : version Langfuse du prompt (None pour la copie locale) ;
+      - trace_url           : lien vers la trace Langfuse du couple (None sans Langfuse) ;
       - error, raw_answer   : message d'erreur et réponse brute du modèle en cas d'échec.
     """
+    prompt = prompt or lire_fichier()
     result = {
         "code": None,
         "confidence": "",
@@ -175,22 +173,43 @@ def classify_with_llm(
         "search_s": 0.0,
         "model": os.getenv("LLM_LAB_MODEL", ""),
         "provider": provider or "",
+        "prompt_version": prompt.version,
+        "trace_url": None,
         "error": None,
         "raw_answer": None,
     }
+    force_search = force_search and websearch  # sans outil, pas de recherche à imposer
+    reglages = {"recherche_obligatoire": force_search, "recherche_web": websearch, "max_recherches": max_searches,
+                "max_resultats": max_results, "prompt": prompt.decrire()}
+    with tracage.couple(label, city, run_id, prompt, tags=[result["model"], provider if websearch else "sans recherche"],
+                        metadata=reglages) as trace:
+        result["trace_url"] = trace.trace_url
+        _classify(result, label, city, nomenclature, provider, websearch, exemples, force_search,
+                  max_searches, max_results, prompt)
+        if result["error"]:
+            trace.update(output={"erreur": result["error"], "reponse_brute": result["raw_answer"]},
+                         level="ERROR", status_message=result["error"])
+        else:
+            trace.update(output={"code": result["code"], "libelle": nomenclature[result["code"]],
+                                 "confiance": result["confidence"], "justification": result["justification"]})
+    return result
+
+
+def _classify(result: dict, label, city, nomenclature, provider, websearch, exemples, force_search,
+              max_searches, max_results, prompt) -> None:
+    """Le classement lui-même : remplit `result` (voir classify_with_llm), sans lever d'exception."""
     stats: dict = {}
     start = time.monotonic()
     try:
-        force_search = force_search and websearch  # sans outil, pas de recherche à imposer
-        prompt = build_prompt(label, city, nomenclature, exemples, force_search, max_searches, max_results)
+        text = build_prompt(label, city, nomenclature, exemples, force_search, max_searches, max_results, prompt)
         answer, searches = run_agent(
-            [{"role": "user", "content": prompt}], provider, stats=stats, verbose=False,
+            [{"role": "user", "content": text}], provider, stats=stats, verbose=False,
             websearch=websearch, force_search=force_search, max_searches=max_searches, max_results=max_results,
         )
     except Exception as e:  # réseau, clé invalide, fournisseur de recherche, etc.
         result["error"] = f"{type(e).__name__}: {e}"
         copy_stats(result, stats, start)
-        return result
+        return
 
     copy_stats(result, stats, start)
     result["searches"] = searches
@@ -199,8 +218,7 @@ def classify_with_llm(
         parsed = parse_answer(answer, nomenclature)
     except ValueError as e:
         result["error"] = str(e)
-        return result
+        return
     result["code"] = parsed["code"]
     result["confidence"] = parsed["confiance"]
     result["justification"] = parsed["justification"]
-    return result

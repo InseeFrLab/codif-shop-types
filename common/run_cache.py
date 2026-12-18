@@ -37,8 +37,11 @@ CACHE_COLUMNS = {
     # Consommation (absente des caches écrits avant leur ajout : lue comme None)
     "calls": "INTEGER", "prompt_tokens": "INTEGER", "completion_tokens": "INTEGER",
     "duration_s": "DOUBLE", "inference_s": "DOUBLE", "search_s": "DOUBLE",
+    # Version Langfuse du prompt et lien vers la trace du couple (absents des caches plus anciens)
+    "prompt_version": "INTEGER", "trace_url": "VARCHAR",
 }
 CONSUMPTION_FIELDS = ("calls", "prompt_tokens", "completion_tokens", "duration_s", "inference_s", "search_s")
+TRACE_FIELDS = ("prompt_version", "trace_url")
 
 
 def log(msg: str) -> None:
@@ -124,7 +127,7 @@ def to_row(key: tuple[str, str], result: dict) -> dict:
         "model": result.get("model") or "", "provider": result.get("provider") or "",
         "tokens": int(result.get("tokens") or 0),
         "searches": json.dumps(result.get("searches") or [], ensure_ascii=False),
-        **{k: result.get(k) for k in CONSUMPTION_FIELDS},
+        **{k: result.get(k) for k in CONSUMPTION_FIELDS + TRACE_FIELDS},
     }
 
 
@@ -135,7 +138,7 @@ def from_row(row: dict) -> tuple[tuple[str, str], dict]:
         "code": row["code"], "confidence": row["confidence"] or "", "justification": row["justification"] or "",
         "searches": json.loads(row["searches"] or "[]"), "tokens": row["tokens"] or 0,
         "model": row["model"] or "", "provider": row["provider"] or "", "error": None, "raw_answer": None,
-        **{k: row.get(k) for k in CONSUMPTION_FIELDS},  # None dans un cache plus ancien que ces champs
+        **{k: row.get(k) for k in CONSUMPTION_FIELDS + TRACE_FIELDS},  # None dans un cache plus ancien que ces champs
     }
 
 

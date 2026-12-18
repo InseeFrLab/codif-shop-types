@@ -36,6 +36,10 @@ UTILISATION
     Quand le modèle fait une recherche, la ligne "[tool] web_search(...)" est
     affichée dans le terminal (sur stderr) ; si elle n'apparaît pas, le modèle
     a répondu sans chercher.
+
+TRACES
+    Chaque appel au modèle (_create) et chaque recherche (web_search, ou recherche refusée) est une
+    observation Langfuse, enfant de la trace du couple ouverte par classification.py (voir tracage.py).
 """
 
 import json
@@ -45,6 +49,7 @@ import time
 
 from dotenv import load_dotenv
 
+from llm import tracage
 from llm.client import get_client  # le client OpenAI configuré pour llm.lab (client.py)
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
 
@@ -99,6 +104,7 @@ def build_tools(max_results: int = MAX_RESULTS) -> list[dict]:
 
 
 TOOLS = build_tools()
+REFUS = "Recherche refusée : nombre maximal de recherches atteint."
 
 
 def positive_int(text: str) -> int:
@@ -134,6 +140,14 @@ def web_search(
     `provider` : "searxng" ou "serper" (sinon SEARCH_PROVIDER, sinon "searxng").
     """
     provider = resolve_provider(provider)
+    with tracage.recherche(query, max_results, provider) as trace:
+        text, details = _search(query, provider, max_results)
+        trace.resultat(text, details)
+    return text, details
+
+
+def _search(query: str, provider: str, max_results: int) -> tuple[str, dict]:
+    """La recherche elle-même (voir web_search)."""
     start = time.monotonic()
     details = {
         "requete": query,
@@ -188,13 +202,15 @@ def _record_usage(stats: dict | None, response) -> None:
 
 def _create(client, stats: dict | None, **kwargs):
     """Un appel au modèle, chronométré : le temps d'attente s'ajoute à stats["inference_s"]
-    (même si l'appel échoue, par exemple après le délai maximal), l'usage à stats."""
-    start = time.monotonic()
-    try:
-        response = client.chat.completions.create(**kwargs)
-    finally:
-        if stats is not None:
-            stats["inference_s"] = stats.get("inference_s", 0.0) + time.monotonic() - start
+    (même si l'appel échoue, par exemple après le délai maximal), l'usage à stats. Tracé dans Langfuse."""
+    with tracage.generation(kwargs["model"], kwargs["messages"], kwargs.get("tools"), kwargs.get("tool_choice")) as trace:
+        start = time.monotonic()
+        try:
+            response = client.chat.completions.create(**kwargs)
+        finally:
+            if stats is not None:
+                stats["inference_s"] = stats.get("inference_s", 0.0) + time.monotonic() - start
+        trace.reponse(response)
     _record_usage(stats, response)
     return response
 
@@ -264,8 +280,8 @@ def run_agent(
         messages.append(message)
         for call in message.tool_calls:
             if len(searches) >= max_searches:  # plusieurs demandes dans le même tour : chacune attend une réponse
-                messages.append({"role": "tool", "tool_call_id": call.id,
-                                 "content": "Recherche refusée : nombre maximal de recherches atteint."})
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": REFUS})
+                tracage.refus(call.function.arguments, REFUS)
                 continue
             args = json.loads(call.function.arguments)  # ex. {"query": "..."}
             num_results = clean_num_results(args.get("num_results"), max_results)
