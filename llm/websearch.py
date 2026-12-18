@@ -13,7 +13,7 @@ PRINCIPE (function calling)
     Cette boucle est dans la fonction run_agent().
 
 STRUCTURE DU FICHIER
-    - TOOLS       : la description de l'outil, lue par le modèle
+    - build_tools : la description de l'outil, lue par le modèle (TOOLS : avec les valeurs par défaut)
     - web_search  : la recherche : appelle le fournisseur et met en forme
     - run_agent   : la boucle messages -> outil -> réponse finale
 
@@ -51,51 +51,82 @@ from common.search_providers import PROVIDERS, check_provider, resolve_provider
 # Lit le fichier .env pour remplir les variables d'environnement.
 load_dotenv()
 
-# Sécurité : nombre maximal de tours "le modèle demande un outil" avant de lui
-# imposer de répondre, pour éviter une boucle infinie si le modèle redemande des
-# recherches sans fin.
-MAX_ITERATIONS = 5
+# Valeurs par défaut des limites de recherche, réglables à chaque run (--max-searches, --max-results).
+MAX_SEARCHES = 3  # recherches par enseigne ; ensuite, le modèle doit répondre (pas de boucle sans fin)
+MAX_RESULTS = 10  # résultats que le modèle peut demander pour une recherche (Serper n'en renvoie pas plus)
+DEFAULT_RESULTS = 5  # résultats d'une recherche quand le modèle ne précise rien
 
 # Description de l'outil, envoyée au modèle à chaque requête. C'est ce texte qui
 # permet au modèle de savoir quand et comment utiliser l'outil : la "description"
 # est donc importante, tu peux la modifier pour influencer son comportement.
-TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "web_search",
-            "description": (
-                "Recherche sur le web des informations récentes ou que tu ne connais pas. "
-                "Renvoie une liste de résultats (titre, url, extrait)."
-            ),
-            # Les arguments que le modèle doit fournir : ici une seule chaîne "query".
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": (
-                            "Requête de recherche : le nom exact de l'enseigne suivi de "
-                            "la ville, sans mot supplémentaire (pas de « activité », "
-                            "« magasin », « entreprise »...). Exemple : MK2 Paris"
-                        ),
+def build_tools(max_results: int = MAX_RESULTS) -> list[dict]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": (
+                    "Recherche sur le web des informations récentes ou que tu ne connais pas. "
+                    "Renvoie une liste de résultats (titre, url, extrait)."
+                ),
+                # Les arguments que le modèle fournit : la requête, et s'il le souhaite le nombre de résultats.
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": (
+                                "Requête de recherche : le nom exact de l'enseigne suivi de "
+                                "la ville, sans mot supplémentaire (pas de « activité », "
+                                "« magasin », « entreprise »...). Exemple : MK2 Paris"
+                            ),
+                        },
+                        "num_results": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": max_results,
+                            "description": (
+                                f"Nombre de résultats voulus, {max_results} au maximum "
+                                f"(facultatif, {min(DEFAULT_RESULTS, max_results)} par défaut)."
+                            ),
+                        },
                     },
+                    "required": ["query"],
                 },
-                "required": ["query"],
             },
-        },
-    }
-]
+        }
+    ]
+
+
+TOOLS = build_tools()
+
+
+def positive_int(text: str) -> int:
+    """Type argparse de --max-searches et --max-results."""
+    value = int(text)
+    if value < 1:
+        raise ValueError
+    return value
+
+
+def clean_num_results(value, max_results: int) -> int:
+    """Nombre de résultats demandé par le modèle : DEFAULT_RESULTS s'il est absent ou invalide,
+    ramené à `max_results` s'il le dépasse (le modèle peut ignorer le maximum annoncé)."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError, OverflowError):
+        n = DEFAULT_RESULTS
+    return min(n if n >= 1 else DEFAULT_RESULTS, max_results)
 
 
 def web_search(
-    query: str, provider: str | None = None, max_results: int = 5
+    query: str, provider: str | None = None, max_results: int = DEFAULT_RESULTS
 ) -> tuple[str, dict]:
     """Lance une recherche web et renvoie (texte, détails).
 
       - texte   : les résultats sous forme de texte compact, envoyé au modèle ;
-      - détails : un dictionnaire décrivant la recherche (requête, moteurs qui ont
-                  répondu, moteurs en échec, résultats retenus avec leur titre, URL
+      - détails : un dictionnaire décrivant la recherche (requête, nombre de résultats
+                  demandés "nb_demandes", moteurs qui ont répondu, moteurs en échec, résultats retenus avec leur titre, URL
                   et extrait, durée "duree_s" en secondes), pour garder une trace de ce
                   qui a été fait. Le modèle ne voit pas ce dictionnaire (il ne reçoit
                   que le texte).
@@ -106,6 +137,7 @@ def web_search(
     start = time.monotonic()
     details = {
         "requete": query,
+        "nb_demandes": max_results,
         "moteurs_utilises": [],
         "moteurs_en_echec": [],
         "resultats": [],
@@ -174,6 +206,8 @@ def run_agent(
     verbose: bool = True,
     websearch: bool = True,
     force_search: bool = False,
+    max_searches: int = MAX_SEARCHES,
+    max_results: int = MAX_RESULTS,
 ) -> tuple[str, list[dict]]:
     """Envoie une conversation au modèle, qui peut utiliser web_search.
 
@@ -198,6 +232,8 @@ def run_agent(
     `websearch` : False appelle le modèle sans l'outil web_search (aucune recherche possible).
     `force_search` : True impose au moins une recherche (tool_choice="required" au premier
     appel, accepté par llm.lab). Sans effet si websearch=False.
+    `max_searches` : nombre maximal de recherches ; les suivantes sont refusées et le modèle doit répondre.
+    `max_results` : nombre maximal de résultats que le modèle peut demander pour une recherche.
     """
     client = get_client()
     model = os.environ["LLM_LAB_MODEL"]
@@ -209,12 +245,13 @@ def run_agent(
     check_provider(provider)  # échoue tout de suite si la clé ou le nom est invalide
     searches: list[dict] = []  # le détail des recherches effectivement lancées
 
-    for iteration in range(MAX_ITERATIONS):
+    tools = build_tools(max_results)
+    while len(searches) < max_searches:
         # On envoie la conversation + la description des outils disponibles.
         # Recherche imposée : au premier tour, tool_choice="required" oblige le modèle à
         # demander un outil. Sinon, on laisse le modèle décider (paramètre non envoyé).
-        forced = {"tool_choice": "required"} if force_search and iteration == 0 else {}
-        response = _create(client, stats, model=model, messages=messages, tools=TOOLS, **forced)
+        forced = {"tool_choice": "required"} if force_search and not searches else {}
+        response = _create(client, stats, model=model, messages=messages, tools=tools, **forced)
         message = response.choices[0].message
 
         # Cas 1 : pas de demande d'outil -> c'est la réponse finale.
@@ -226,10 +263,15 @@ def run_agent(
         # (role "tool", relié à la demande par son identifiant tool_call_id).
         messages.append(message)
         for call in message.tool_calls:
+            if len(searches) >= max_searches:  # plusieurs demandes dans le même tour : chacune attend une réponse
+                messages.append({"role": "tool", "tool_call_id": call.id,
+                                 "content": "Recherche refusée : nombre maximal de recherches atteint."})
+                continue
             args = json.loads(call.function.arguments)  # ex. {"query": "..."}
+            num_results = clean_num_results(args.get("num_results"), max_results)
             if verbose:
-                print(f"[tool] web_search({args.get('query')!r})", file=sys.stderr)
-            text, details = web_search(args.get("query", ""), provider)
+                print(f"[tool] web_search({args.get('query')!r}, {num_results} résultats)", file=sys.stderr)
+            text, details = web_search(args.get("query", ""), provider, num_results)
             searches.append(details)  # trace pour l'appelant ; le modèle ne la voit pas
             if stats is not None:
                 stats["search_s"] = stats.get("search_s", 0.0) + details.get("duree_s", 0.0)
@@ -239,7 +281,7 @@ def run_agent(
         # La boucle recommence : le modèle voit maintenant les résultats et peut
         # soit répondre, soit demander une nouvelle recherche.
 
-    # Trop de recherches : on interdit les outils (tool_choice="none") pour forcer
+    # Maximum de recherches atteint : on interdit les outils (tool_choice="none") pour forcer
     # le modèle à répondre avec ce qu'il a déjà trouvé.
-    response = _create(client, stats, model=model, messages=messages, tools=TOOLS, tool_choice="none")
+    response = _create(client, stats, model=model, messages=messages, tools=tools, tool_choice="none")
     return response.choices[0].message.content or "", searches

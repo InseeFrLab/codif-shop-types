@@ -10,3 +10,15 @@ dependencies = [
     "python-dotenv",
     "requests",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["."]
+# -ra : raison des tests sautés ou en échec, une ligne par test. --tb=short : les traces longues affichent les
+# arguments des fonctions, donc des clés d'API (ne jamais ajouter -l / --showlocals).
+addopts = "-ra --no-fold-skipped --tb=short"

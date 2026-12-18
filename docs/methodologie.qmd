@@ -101,7 +101,9 @@ entrée Parquet (libellé, commune)
 3. **LLM et recherche web** (`llm/classification.py`, `llm/websearch.py`). Le prompt contient le
    contexte de l'enquête, la nomenclature avec ses exemples annotés, le libellé, la commune, les
    consignes de recherche, les pièges d'interprétation et les règles de choix. Le modèle peut appeler
-   l'outil `web_search` jusqu'à 5 fois avant de répondre (@sec-function-calling).
+   l'outil `web_search` plusieurs fois avant de répondre, 3 au plus par défaut, et choisit le nombre
+   de résultats de chaque recherche : 5 par défaut, 10 au plus
+   (@sec-function-calling, @sec-fournisseurs).
 4. **Validation.** La réponse doit contenir un JSON dont le code existe dans la nomenclature. Sinon,
    la ligne passe en `method=error`. Chaque réponse valide est ajoutée au cache.
 5. **Cohérence** (`common/coherence.py`). Les libellés équivalents qui ont reçu des codes différents
@@ -244,8 +246,9 @@ la boucle d'appels :
 2. S'il demande `web_search`, le programme lance la recherche et ajoute les résultats à la
    conversation, sous un message de rôle `tool`. Puis on rappelle le modèle.
 3. Dès qu'il répond sans demander d'outil, cette réponse est la réponse finale.
-4. Au bout de `MAX_ITERATIONS = 5` tours, un dernier appel avec `tool_choice="none"` l'oblige à
-   répondre avec ce qu'il a déjà trouvé.
+4. Quand il a fait le nombre maximal de recherches du run (`--max-searches`, 3 par défaut), toute autre
+   recherche est refusée et un dernier appel avec `tool_choice="none"` l'oblige à répondre avec ce
+   qu'il a déjà trouvé. Ce maximum est aussi écrit dans le prompt.
 
 **Recherche imposée.** Par défaut (`--force-search`), le modèle doit faire au moins une recherche
 avant de répondre. Une consigne dans le prompt ne suffit pas : le modèle peut l'ignorer. On l'impose
@@ -258,11 +261,11 @@ la recherche est laissée au choix du modèle dès le premier appel.
 Le prompt s'adapte au mode : la variable `$consignes_recherche` reçoit soit « fais toujours au moins
 une recherche », soit « cherche si tu ne connais pas l'enseigne ».
 
-**Ce que le modèle reçoit après une recherche.** Le modèle ne fournit que la requête : le nom exact
+**Ce que le modèle reçoit après une recherche.** Le modèle fournit la requête : le nom exact
 de l'enseigne suivi de la ville, sans mot ajouté (des mots comme « activité » ou « magasin »
-orientent le moteur vers des résultats génériques, surtout quand le nom est un mot courant). Le
-programme envoie cette requête au moteur de recherche, garde les 5 premiers résultats et les rend au
-modèle sous forme de texte : pour chaque résultat, le titre de la page, son adresse et le court
+orientent le moteur vers des résultats génériques, surtout quand le nom est un mot courant). Il peut
+aussi choisir le nombre de résultats (@sec-fournisseurs). Le programme envoie cette requête au moteur
+de recherche, garde les premiers résultats (5 si le modèle ne précise rien) et les rend au modèle sous forme de texte : pour chaque résultat, le titre de la page, son adresse et le court
 extrait que le moteur affiche sous le lien. Le modèle ne lit jamais les pages elles-mêmes : il décide
 à partir de ces extraits.
 
@@ -312,7 +315,7 @@ injoignable, clé invalide), il reçoit « Erreur de recherche : » suivi de la 
 chercher autrement ou répondre sans résultats, et le run continue.
 
 **Ce que le programme garde pour la relecture.** En plus du texte envoyé au modèle, le programme
-enregistre pour chaque recherche une trace : la requête, les moteurs qui ont répondu ou échoué, et
+enregistre pour chaque recherche une trace : la requête, le nombre de résultats demandés, les moteurs qui ont répondu ou échoué, et
 les résultats (titre, adresse et extrait). Ces résultats sont exactement ceux que le modèle a lus :
 un relecteur peut donc vérifier que la justification du modèle s'appuie bien sur ce qu'il a vu.
 Cette trace sert seulement à la relecture : elle n'est pas envoyée au modèle, qui ne reçoit que le
@@ -322,6 +325,7 @@ résultats est reproduit ici) :
 
 ```json
 {"requete": "L'ATELIER Malakoff",
+ "nb_demandes": 5,
  "moteurs_utilises": ["google"],
  "moteurs_en_echec": [],
  "resultats": [{"titre": "L'ATELIER, Malakoff - 104 Avenue Pierre Brossolette - Restaurant Avis, Numéro de Téléphone & Photos",
@@ -360,7 +364,7 @@ résultats découpée en JSON. `search_serper()` envoie quatre paramètres :
 | Paramètre | Valeur | Rôle |
 |---|---|---|
 | `q` | la requête écrite par le modèle, ex. `L'ATELIER Malakoff` | texte recherché |
-| `num` | `5` | nombre maximal de résultats demandés |
+| `num` | `5`, ou le nombre choisi par le modèle | nombre maximal de résultats demandés |
 | `gl` | `fr` (variable `SERPER_GL`) | pays : Google favorise les pages de ce pays |
 | `hl` | `fr` (variable `SERPER_HL`) | langue de l'interface de Google |
 
@@ -383,13 +387,21 @@ Ordre de grandeur, à titre indicatif : sur les tests réalisés à ce jour, les
 un tiers des lignes. Pour la liste à coder (un peu plus de 13 000 lignes), il resterait donc de
 l'ordre de 8 000 à 9 000 couples (libellé, commune) à envoyer au LLM, soit entre 10 000 et
 25 000 recherches environ (1 à 3 par couple en mode par défaut). En pratique, le modèle lance en
-moyenne 1,1 recherche par enseigne : il s'en tient presque toujours à une seule, et le total se
-situe donc plutôt vers le bas de cette fourchette, autour de 10 000 recherches.
+moyenne entre 1,5 et 2 recherches par enseigne : il en fait plusieurs pour environ la moitié des
+enseignes, surtout les plus difficiles. Le total se situe donc plutôt autour de 15 000 recherches.
 
+**Le nombre de résultats.** Par défaut, une recherche donne les 5 premiers résultats, dans l'ordre de
+Google : des tests ont montré que des résultats supplémentaires semblent ajouter du bruit plutôt que du
+signal. Le modèle peut toutefois en demander plus, avec l'argument `num_results` de l'outil, dans la
+limite fixée pour le run (`--max-results`, 10 par défaut). Le prompt lui demande de le faire seulement
+quand les premiers résultats sont hors sujet ou mélangent plusieurs établissements du même nom.
+Chaque résultat supplémentaire allonge aussi le texte lu par le modèle.
 
-**Cinq résultats.** Le programme garde les 5 premiers résultats, dans l'ordre de Google, et coupe si
-Serper en renvoie davantage. Des tests ont montré que des résultats supplémentaires semblent ajouter
-du bruit plutôt que du signal.
+**Pas plus de 10 résultats avec Serper.** Serper ne donne que les 10 premiers résultats de Google, soit
+la première page : sur l'essai réalisé, une demande de 15 résultats en a renvoyé 10, pour 1 crédit. C'est
+pourquoi `--max-results` vaut 10 par défaut : avec Serper, le régler plus haut ne donne pas plus de
+résultats. Aller au-delà demanderait un second appel (page 2 de Google), donc un second crédit, ce que le
+programme ne fait pas.
 
 **La commune n'est qu'un mot de la requête.** La commune est simplement écrite dans la requête
 (`L'ATELIER Malakoff`) : elle ne sert pas à indiquer au moteur d'où chercher. Serper accepte un
@@ -485,8 +497,11 @@ qu'un numéro de département.
 Le prompt donne ensuite des consignes sur trois points :
 
 - **la recherche web** : chercher au moins une fois (ou seulement en cas de doute, si la recherche
-  n'est pas imposée, @sec-recherche-obligatoire), écrire le nom exact suivi de la commune sans mot ajouté, et ne relancer
-  une recherche que si la première ne permet pas de conclure ;
+  n'est pas imposée, @sec-recherche-obligatoire), écrire le nom exact suivi de la commune sans mot
+  ajouté, ne demander plus de 5 résultats que si les premiers sont hors sujet ou mélangent des
+  homonymes, et ne relancer une recherche (3 au plus par défaut) que si les précédentes ne permettent
+  pas de conclure : avec une variante de la requête inspirée des résultats déjà lus, ou la même
+  requête avec plus de résultats ;
 - **les pièges d'interprétation** : se demander quelle dépense le ménage a réellement faite, par
   exemple distinguer un magasin de produits pour coiffeurs d'un salon de coiffure, ou un club d'un
   magasin (@sec-pieges) ;
@@ -631,6 +646,26 @@ Deux précautions de lecture :
 - les couples sont traités en parallèle (@sec-parallelisme) : la somme des durées par couple dépasse
   donc le temps réel du run. C'est `llm_wall_s` et `couples_per_min` qui mesurent le débit.
 
+### Tests avant un run et pipeline Argo {#sec-tests}
+
+**Tests.** Avant un run, une suite de tests (`uv run pytest --reel`) vérifie les accès (S3, llm.lab,
+Serper), puis classe quelques magasins avec de vrais appels : un run complet, une reprise et une
+réutilisation de sorties (@sec-cache, @sec-cache-sorties). Le nombre d'appels est plafonné. Un accès S3
+expiré, une clé absente ou un modèle indisponible arrête les tests avant toute dépense. Les mêmes vérifications tournent hors réseau avec un faux
+modèle (`uv run pytest`). Les tests contrôlent que la chaîne fonctionne, pas la qualité du codage, qui se
+mesure par l'annotation humaine (@sec-annotation).
+
+**Pipeline Argo.** Un modèle Argo Workflows (`argo/codif-shop-types.yaml`) enchaîne trois étapes :
+
+1. la vérification de l'entrée (fichier, colonnes, runs à réutiliser), puis les tests ;
+2. la partie gratuite du run : réutilisation de sorties précédentes si elle est demandée, puis règles
+   regex (`--no-llm`). Les lignes non codées restent en attente ;
+3. la partie payante : le même run est repris (`--resume`) et n'envoie au LLM que les lignes en attente.
+
+Les lignes codées par la regex et celles du LLM sont donc traitées à part, mais restent dans le même run
+et la même sortie : il n'y a pas de fichiers à découper puis à fusionner. Si des lignes finissent en
+erreur, Argo relance la troisième étape, qui ne refait que celles-là.
+
 ### Échantillonnage reproductible {#sec-echantillonnage}
 
 `sampling.draw_sample` trie les lignes par `md5(graine || '-' || ID)` et garde les premières :
@@ -675,9 +710,23 @@ transmis par l'équipe métier BdF (`liste_magasins_a_coder`). Ces lignes ont é
 pipeline (qwen3-8-27b, recherche web Serper obligatoire, nomenclature avec exemples annotés, règles
 de tiers A et B), puis annotées par un humain du 4 au 8 décembre 2026, dans l'ordre du fichier, avec
 l'application d'annotation (@sec-annotation). Les annotations sont sur le S3, dans
-`runs/run_04122026_1512_18_8d88/annotations/`. Aucune modification des règles regex ou du prompt
-n'a été faite à la suite de l'analyse de ces annotations : les chiffres ci-dessous mesurent le
-pipeline tel qu'il était lors du run.
+`runs/run_04122026_1512_18_8d88/annotations/`. Les chiffres ci-dessous mesurent le pipeline tel
+qu'il était lors du run.
+
+::: {.callout-warning title="Des résultats un peu périmés"}
+Le pipeline a changé depuis ce run, sans nouvelle annotation :
+
+- **la boucle de recherche web** : le maximum de 3 recherches, déjà écrit dans le prompt, est
+  désormais imposé par le programme (le modèle pouvait auparavant en faire davantage). Le modèle
+  choisit aussi le nombre de résultats de chaque recherche (5 par défaut, comme lors du run, et
+  jusqu'à 10) (@sec-function-calling) ;
+- **le prompt** : consignes sur le nombre de résultats et sur les recherches suivantes (variante de
+  la requête inspirée des résultats déjà lus, ou même requête avec plus de résultats) ;
+- **une règle regex** : DOUKA est désormais codé 115 (« Douka ») et non plus 114.
+
+Ces chiffres donnent donc un ordre de grandeur. Pour mesurer la qualité du pipeline actuel, il faut
+recoder et annoter un échantillon.
+:::
 
 | Méthode | Lignes | Juste | Faux | Doute |
 |---|---|---|---|---|

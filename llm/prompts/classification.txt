@@ -17,7 +17,8 @@ $consignes_recherche
     Bon : MK2 Paris
     Mauvais : MK2 Paris activité
 - Si la ville est vide, cherche le nom de l'enseigne seul.
-- Ne fais une deuxième recherche que si la première ne permet pas de conclure. Dans ce cas seulement, tu peux essayer une variante (autre orthographe, nom entre guillemets, ou un mot de contexte).
+- Nombre de résultats : une recherche renvoie $resultats_defaut résultats. Tu peux en demander plus avec num_results, jusqu'à $max_resultats, quand les premiers résultats sont hors sujet ou mélangent plusieurs établissements du même nom. Ne demande pas le maximum par habitude : des résultats en trop ajoutent du bruit.
+- Ne fais une nouvelle recherche que si les précédentes ne permettent pas de conclure. Dans ce cas seulement, tu peux essayer une variante (autre orthographe, nom entre guillemets, ou un mot de contexte sur la base des précédents résultats de la recherche web), ou refaire la même requête avec plus de résultats.
 
 PIÈGES D'INTERPRÉTATION
 Avant de choisir, demande-toi quelle dépense le ménage a réellement faite, et envisage les différentes lectures du libellé :

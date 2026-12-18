@@ -37,7 +37,7 @@ import time
 from llm.classification import (DEFAULT_NOMENCLATURE, build_prompt, copy_stats, load_examples, load_nomenclature,
                                 parse_answer)
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
-from llm.websearch import run_agent
+from llm.websearch import MAX_RESULTS, MAX_SEARCHES, positive_int, run_agent
 
 
 def main() -> int:
@@ -63,6 +63,10 @@ def main() -> int:
         default=True,
         help="impose au moins une recherche web (défaut) ; --no-force-search laisse le modèle décider",
     )
+    parser.add_argument("--max-searches", type=positive_int, default=MAX_SEARCHES, metavar="N",
+                        help="nombre maximal de recherches web (défaut : %(default)s)")
+    parser.add_argument("--max-results", type=positive_int, default=MAX_RESULTS, metavar="N",
+                        help="nombre maximal de résultats que le modèle peut demander par recherche (défaut : %(default)s)")
     args = parser.parse_args()
 
     # On vérifie le fournisseur (nom, clé API) avant d'appeler le modèle, pour
@@ -75,12 +79,14 @@ def main() -> int:
         return 1
 
     nomenclature = load_nomenclature(args.nomenclature)
-    prompt = build_prompt(args.libelle, args.city, nomenclature, load_examples(args.nomenclature), args.force_search)
+    prompt = build_prompt(args.libelle, args.city, nomenclature, load_examples(args.nomenclature), args.force_search,
+                          args.max_searches, args.max_results)
     stats: dict = {}
     start = time.monotonic()
     try:
         answer, searches = run_agent([{"role": "user", "content": prompt}], provider, stats=stats,
-                                     force_search=args.force_search)
+                                     force_search=args.force_search, max_searches=args.max_searches,
+                                     max_results=args.max_results)
     except RuntimeError as e:  # ex. clé llm.lab absente du .env
         print(f"Erreur : {e}", file=sys.stderr)
         return 1

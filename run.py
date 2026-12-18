@@ -56,6 +56,8 @@ UTILISATION
     uv run run.py data/shops.parquet --limit 5 --runs-dir data/runs   # essai local, au plus 5 appels LLM
     uv run run.py $S3/<fichier>.parquet --cache <run_id> <run_id>               # reprend les réponses LLM de ces runs
     uv run run.py $S3/<fichier>.parquet --cache "$S3/runs/*/*_coded.parquet"   # … ou de tous les runs
+    En deux temps (pipeline Argo, argo/codif-shop-types.yaml) : --no-llm crée le run avec le cache et les
+    regex seulement, puis --resume n'envoie au LLM que les lignes restées en attente.
 
 PRÉREQUIS pour les appels LLM : .env rempli (LLM_LAB_*), et fournisseur de recherche disponible
     (SearXNG lancé via ./common/setup_searxng.sh, ou SERPER_API_KEY renseignée).
@@ -65,6 +67,7 @@ import argparse
 import collections
 import json
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -83,6 +86,7 @@ from common.run_cache import (RunCache, delete_cache, has_cache, is_s3, load_cac
 from common.s3 import S3_DIR, connect
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
 from llm.classification import DEFAULT_NOMENCLATURE, classify_with_llm, load_examples, load_nomenclature
+from llm.websearch import MAX_RESULTS, MAX_SEARCHES, positive_int
 
 ADDED_COLUMNS = [
     "code", "store_type", "method", "cache_source",
@@ -98,7 +102,10 @@ FLOAT_COLUMNS = ("llm_duration_s", "llm_inference_s", "llm_search_s")
 # Options fixées à la création du run (enregistrées dans run.json, interdites avec --resume).
 RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DEFAULT_NOMENCLATURE,
                "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False,
+               "max_searches": MAX_SEARCHES, "max_results": MAX_RESULTS,
                "cache": None, "cache_methods": ["llm"], "cache_websearch": False}
+
+EXIT_INCOMPLETE = 3  # code retour de --fail-if-incomplete (1 : erreur, 2 : mauvaise option, par argparse)
 
 
 # --------------------------------------------------------------------------------------
@@ -173,7 +180,8 @@ def duration(seconds: float) -> str:
     return f"{seconds // 3600} h {seconds % 3600 // 60:02d}"
 
 
-def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True) -> dict[tuple[str, str], dict]:
+def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True,
+                 max_searches=MAX_SEARCHES, max_results=MAX_RESULTS) -> dict[tuple[str, str], dict]:
     """Classe les couples (libellé, commune) avec le LLM. Renvoie {clé: résultat} (échecs inclus).
 
     Chaque succès est confié à run_cache (JSONL local, et checkpoint Parquet tous les 100).
@@ -186,7 +194,8 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
     t0 = last_log = time.monotonic()
     executor = ThreadPoolExecutor(max_workers=workers)
     futures = {executor.submit(classify_with_llm, label, city, nomenclature, provider, websearch=websearch,
-                               exemples=exemples, force_search=force_search): (label, city) for label, city in keys}
+                               exemples=exemples, force_search=force_search, max_searches=max_searches,
+                               max_results=max_results): (label, city) for label, city in keys}
     pending = set(futures)
     try:
         while pending:
@@ -321,6 +330,13 @@ def build_metrics(previous: dict | None, run_id: str, model: str, workers: int, 
     return metrics
 
 
+def write_summary(folder: str, values: dict) -> None:
+    """Un fichier texte par valeur : le format des paramètres de sortie d'une étape Argo."""
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    for name, value in values.items():
+        (Path(folder) / name).write_text(str(value), encoding="utf-8")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Code les enseignes d'un fichier Parquet : regex d'abord, LLM + recherche web ensuite.")
     ap.add_argument("input", nargs="?", help="fichier Parquet, s3:// ou local : libellé de l'enseigne et commune (absent avec --resume)")
@@ -336,6 +352,10 @@ def main() -> int:
                     help="impose au moins une recherche web par libellé envoyé au LLM (défaut) ; "
                          "--no-force-search laisse le modèle décider s'il cherche")
     ap.add_argument("--no-websearch", action="store_true", default=None, help="le modèle répond sans l'outil de recherche web (aucun appel SearXNG/Serper)")
+    ap.add_argument("--max-searches", type=positive_int, metavar="N",
+                    help=f"nombre maximal de recherches web par enseigne (défaut {MAX_SEARCHES})")
+    ap.add_argument("--max-results", type=positive_int, metavar="N",
+                    help=f"nombre maximal de résultats que le modèle peut demander pour une recherche (défaut {MAX_RESULTS})")
     ap.add_argument("--cache", nargs="+", metavar="RUN_OU_FICHIER",
                     help="sorties de runs précédents : identifiants de run (cherchés dans --runs-dir) ou fichiers "
                          "…_coded.parquet, s3:// ou locaux, jokers permis (entre guillemets) : "
@@ -350,6 +370,11 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="affiche les comptes et le nombre d'appels LLM prévus, sans rien appeler ni écrire")
     ap.add_argument("--limit", type=int, help="nombre maximal d'appels LLM (couples libellé/commune distincts) ; le reste reste en 'pending'")
     ap.add_argument("--workers", type=int, default=4, help="appels LLM en parallèle (défaut 4)")
+    ap.add_argument("--summary-dir", metavar="DOSSIER",
+                    help="écrit dans ce dossier local, une fois la sortie écrite, un fichier par valeur : run_id, n_cache et n_regex "
+                         "(lignes), n_llm (couples encore à classer par le LLM) ; pour enchaîner des étapes (Argo)")
+    ap.add_argument("--fail-if-incomplete", action="store_true",
+                    help=f"code retour {EXIT_INCOMPLETE} s'il reste des lignes en attente ou en erreur (0 par défaut)")
     args = ap.parse_args()
 
     # 0. Run : nouveau, ou reprise d'un run existant
@@ -380,7 +405,9 @@ def main() -> int:
                 log("  cache supprimé (il restait d'une suppression interrompue)")
             return 0
         params = {k: info[k] for k in ("input", "col_label", "col_city", "nomenclature", "tiers", "search_provider", "force_search", "websearch")}
-        # options du cache : absentes des run.json antérieurs ; liste de fichiers figée à la création du run
+        # options absentes des run.json antérieurs
+        params.update({o: info.get(o) or RUN_OPTIONS[o] for o in ("max_searches", "max_results")})
+        # options du cache : idem ; liste de fichiers figée à la création du run
         params.update(cache=info.get("cache") or None, cache_methods=info.get("cache_methods") or RUN_OPTIONS["cache_methods"],
                       cache_websearch=bool(info.get("cache_websearch")))
         if (is_s3(params["input"]) or any(is_s3(p) for p in params["cache"] or [])) and not is_s3(run_dir):
@@ -392,6 +419,7 @@ def main() -> int:
                   "nomenclature": opts["nomenclature"], "tiers": list(opts["tiers"]),
                   "search_provider": resolve_provider(opts["search_provider"]),
                   "force_search": opts["force_search"], "websearch": not opts["no_websearch"],
+                  "max_searches": opts["max_searches"], "max_results": opts["max_results"],
                   # jokers développés ici : une reprise relit exactement les mêmes fichiers
                   "cache": output_cache.resolve_files(con, opts["cache"], args.runs_dir) if opts["cache"] else None,
                   "cache_methods": list(opts["cache_methods"]), "cache_websearch": bool(opts["cache_websearch"])}
@@ -463,8 +491,9 @@ def main() -> int:
         except (ValueError, RuntimeError) as e:
             print(f"Erreur : {e}.", file=sys.stderr)
             return 1
-    if not args.resume:
+    if not args.resume or will_call:  # reprise : réécrit à l'identique, pour échouer avant tout appel si l'écriture est refusée
         write_run_info(con, run_dir, {"run_id": run_id, **params, "complete": False})
+    if not args.resume:
         log(f"Run {run_id} : {run_dir}/")
 
     # 4. Passe LLM ; les lignes du cache local pas encore exportées partent au prochain checkpoint
@@ -477,12 +506,13 @@ def main() -> int:
                 search = "sans recherche web" + (" (--force-search ignoré)" if force_search else "")
             else:
                 mode = "recherche obligatoire" if force_search else "recherche au choix du modèle"
-                search = f"{mode}, fournisseur : {provider}"
+                search = f"{mode}, fournisseur : {provider}, {params['max_searches']} recherche(s) au plus par enseigne"
             log(f"  appels LLM : {len(to_call)} ({search}, {args.workers} en parallèle) ; "
                 f"un suivi s'affiche au moins toutes les 30 s")
             started_at, t_pass = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic()
             new_results = run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
-                                       websearch=websearch, exemples=exemples, force_search=force_search)
+                                       websearch=websearch, exemples=exemples, force_search=force_search,
+                                       max_searches=params["max_searches"], max_results=params["max_results"])
             wall_s = time.monotonic() - t_pass
             llm_results.update(new_results)
     finally:
@@ -517,6 +547,12 @@ def main() -> int:
               f"(colonne coherence_codes) :", file=sys.stderr)
         print("\n".join(resume(divergents, 10)), file=sys.stderr)
 
+    if args.summary_dir:
+        write_summary(args.summary_dir, {
+            "run_id": run_id, "n_cache": sum(1 for r in regex_results if r is None), "n_regex": status_counts["code"],
+            "n_llm": sum(1 for k in keys if k not in llm_results or llm_results[k]["error"]),
+        })
+
     # 5 bis. Consommation (temps, tokens), cumulée sur les sessions du run, dans metrics.json
     if will_call:
         ended_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -537,7 +573,7 @@ def main() -> int:
     if n_pending or n_error:
         log(f"\nRun incomplet ({n_pending} ligne(s) en attente, {n_error} en erreur) : cache gardé.\n"
             f"  Pour reprendre : {resume_cmd}")
-        return 0
+        return EXIT_INCOMPLETE if args.fail_if_incomplete else 0
     n_written = con.execute("SELECT count(*) FROM read_parquet(?)", [output]).fetchone()[0]
     if n_written != len(labels):
         log(f"\nATTENTION : la sortie a {n_written} lignes au lieu de {len(labels)} : cache gardé.\n"
@@ -551,5 +587,12 @@ def main() -> int:
     return 0
 
 
+def stop_like_ctrl_c(signum, frame) -> None:
+    """SIGTERM (arrêt d'un pod Argo) : comme Ctrl+C, les réponses déjà obtenues sont écrites dans le dossier du run."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # uv transmet le signal une seconde fois
+    raise KeyboardInterrupt
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_like_ctrl_c)
     sys.exit(main())

@@ -1,0 +1,200 @@
+# Pipeline Argo Workflows de codification des magasins (mode d'emploi : README.md, « Lancer un run avec Argo »).
+#
+#   tests ──► cache-regex ──► llm
+#
+#   tests        test/ avec de vrais appels, plafonnés : si l'environnement est en panne, rien d'autre n'est lancé
+#   cache-regex  crée le run : lignes reprises de runs précédents (paramètre cache), puis règles regex. Gratuit.
+#   llm          reprend ce run (--resume) et n'envoie au LLM, avec recherche web, que les lignes restantes.
+#                Sautée s'il n'en reste aucune. Chaque nouvelle tentative ne refait que les lignes manquantes.
+#
+# Installer ou mettre à jour : kubectl apply -f argo/codif-shop-types.yaml
+# Lancer un run : remplir argo/parametres.yaml, puis kubectl create -f argo/parametres.yaml
+# Secret : secret-codif-shops (LLM_LAB_API_KEY, LLM_LAB_BASE_URL, SERPER_API_KEY, AWS_ENDPOINT_URL, et
+#          AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY d'un compte de service S3). Rien d'autre n'y est lu.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: codif-shop-types
+spec:
+  entrypoint: pipeline
+  serviceAccountName: workflow
+  # Valeurs par défaut, pour un lancement depuis l'interface Argo ; argo/parametres.yaml les remplace toutes.
+  arguments:
+    parameters:
+      - name: input-file
+        description: Parquet à coder, sur le S3
+        value: s3://projet-budget-famille/data/shop-types-classification/samples/<fichier>.parquet
+      - name: cache
+        description: "Runs dont on reprend les réponses : identifiants ou chemins *_coded.parquet, séparés par des espaces. Vide = pas de cache"
+        value: ""
+      - name: cache-methods
+        description: Lignes reprises du cache (llm = les lignes regex repassent par les règles actuelles)
+        value: llm
+        enum: [llm, regex llm]
+      - name: cache-websearch
+        description: Ne reprendre du cache que les réponses du LLM faites avec une recherche web
+        value: "false"
+        enum: ["false", "true"]
+      - name: col-label
+        description: Colonne du libellé de l'enseigne
+        value: MAG_DEP
+      - name: col-city
+        description: Colonne de la commune
+        value: COM_DEP
+      - name: model
+        description: Modèle de llm.lab
+        value: qwen3-8-27b
+      - name: max-searches
+        description: Nombre maximal de recherches web par magasin
+        value: "3"
+      - name: max-results
+        description: Nombre maximal de résultats que le modèle peut demander pour une recherche (5 s'il ne précise rien)
+        value: "10"
+      - name: workers
+        description: Appels au LLM en parallèle (llm.lab est partagé)
+        value: "4"
+      - name: tests
+        description: "reel : tous les tests, environ 5 magasins envoyés au LLM et 6 à 16 recherches Serper. reseau : tests gratuits seulement"
+        value: reel
+        enum: [reel, reseau]
+      - name: git-branch
+        description: Branche du dépôt
+        value: argo
+
+  templates:
+    - name: pipeline
+      dag:
+        tasks:
+          - name: tests
+            template: tests
+          - name: cache-regex
+            template: cache-regex
+            dependencies: [tests]
+            arguments:
+              parameters:
+                - name: commit
+                  value: "{{tasks.tests.outputs.parameters.commit}}"
+          - name: llm
+            template: llm
+            dependencies: [cache-regex]
+            when: "{{tasks.cache-regex.outputs.parameters.n_llm}} > 0"
+            arguments:
+              parameters:
+                - name: commit
+                  value: "{{tasks.tests.outputs.parameters.commit}}"
+                - name: run_id
+                  value: "{{tasks.cache-regex.outputs.parameters.run_id}}"
+
+    # Pas de nouvelle tentative : ces tests sont payants.
+    - name: tests
+      outputs:
+        parameters:
+          # Les étapes suivantes utilisent ce commit, même si la branche avance entre-temps.
+          - name: commit
+            valueFrom: {path: /tmp/commit}
+      container:
+        image: &image inseefrlab/onyxia-vscode-python:py3.13.12
+        command: &shell [sh, -c]
+        args:
+          # exec : pytest reçoit l'arrêt du workflow, et supprime son dossier de test sur le S3
+          - |
+            set -euf
+            git -c http.version=HTTP/1.1 clone --quiet --branch "$GIT_BRANCH" "$GIT_REPO" repo
+            cd repo
+            git rev-parse HEAD | tee /tmp/commit
+            # Gratuit, avant les tests payants : un fichier, une colonne ou un run du cache introuvable, ou un
+            # nombre de recherches invalide, arrête tout ici
+            uv run --locked run.py "$INPUT_FILE" --dry-run --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" ${CACHE:+--cache $CACHE}
+            exec uv run --locked pytest "--$TESTS"
+        resources: &resources
+          requests: {cpu: 100m, memory: 1Gi}
+          limits: {cpu: "2", memory: 4Gi}
+        # Les paramètres passent par l'environnement : insérés dans le script, ils seraient lus par le shell.
+        env: &env
+          - {name: GIT_REPO, value: "https://github.com/InseeFrLab/codif-shop-types.git"}
+          - {name: GIT_BRANCH, value: "{{workflow.parameters.git-branch}}"}
+          - {name: TESTS, value: "{{workflow.parameters.tests}}"}
+          - {name: INPUT_FILE, value: "{{workflow.parameters.input-file}}"}
+          - {name: CACHE, value: "{{workflow.parameters.cache}}"}
+          - {name: CACHE_METHODS, value: "{{workflow.parameters.cache-methods}}"}
+          - {name: CACHE_WEBSEARCH, value: "{{workflow.parameters.cache-websearch}}"}
+          - {name: COL_LABEL, value: "{{workflow.parameters.col-label}}"}
+          - {name: COL_CITY, value: "{{workflow.parameters.col-city}}"}
+          - {name: MAX_SEARCHES, value: "{{workflow.parameters.max-searches}}"}
+          - {name: MAX_RESULTS, value: "{{workflow.parameters.max-results}}"}
+          - {name: WORKERS, value: "{{workflow.parameters.workers}}"}
+          - {name: LLM_LAB_MODEL, value: "{{workflow.parameters.model}}"}
+          - {name: SEARCH_PROVIDER, value: serper}  # pas de SearXNG dans les pods
+          - {name: UV_LINK_MODE, value: copy}
+          - {name: PYTHONUNBUFFERED, value: "1"}
+          - name: LLM_LAB_API_KEY
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: LLM_LAB_API_KEY}}
+          - name: LLM_LAB_BASE_URL
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: LLM_LAB_BASE_URL}}
+          - name: SERPER_API_KEY
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: SERPER_API_KEY}}
+          - {name: AWS_DEFAULT_REGION, value: us-east-1}
+          - name: AWS_ENDPOINT_URL
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: AWS_ENDPOINT_URL}}
+          - name: AWS_ACCESS_KEY_ID  # compte de service : pas de AWS_SESSION_TOKEN
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: AWS_ACCESS_KEY_ID}}
+          - name: AWS_SECRET_ACCESS_KEY
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: AWS_SECRET_ACCESS_KEY}}
+
+    - name: cache-regex
+      inputs:
+        parameters: [{name: commit}]
+      outputs:
+        parameters:
+          - name: run_id
+            valueFrom: {path: /tmp/bilan/run_id}
+          - name: n_cache
+            valueFrom: {path: /tmp/bilan/n_cache}
+          - name: n_regex
+            valueFrom: {path: /tmp/bilan/n_regex}
+          - name: n_llm
+            valueFrom: {path: /tmp/bilan/n_llm}
+      retryStrategy:
+        limit: "2"
+        retryPolicy: Always
+        backoff: {duration: 30s, factor: "2"}
+      container:
+        image: *image
+        command: *shell
+        args:
+          # set -f : les jokers de CACHE sont développés par run.py, pas par le shell
+          - |
+            set -euf
+            git -c http.version=HTTP/1.1 clone --quiet --branch "$GIT_BRANCH" "$GIT_REPO" repo
+            cd repo
+            git checkout --quiet {{inputs.parameters.commit}}
+            set -- "$INPUT_FILE" --no-llm --search-provider serper --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" --summary-dir /tmp/bilan
+            if [ -n "$CACHE" ]; then
+              set -- "$@" --cache $CACHE --cache-methods $CACHE_METHODS
+              if [ "$CACHE_WEBSEARCH" = true ]; then set -- "$@" --cache-websearch; fi
+            fi
+            exec uv run --locked --no-dev run.py "$@"
+        resources: *resources
+        env: *env
+
+    - name: llm
+      inputs:
+        parameters: [{name: commit}, {name: run_id}]
+      # --fail-if-incomplete fait échouer l'étape s'il reste des lignes en erreur ; la tentative suivante
+      # reprend le run là où il en est. Si tout échoue, la sortie existe quand même, avec ces lignes en erreur.
+      retryStrategy:
+        limit: "3"
+        retryPolicy: Always
+        backoff: {duration: 2m, factor: "2"}
+      container:
+        image: *image
+        command: *shell
+        args:
+          - |
+            set -eu
+            git -c http.version=HTTP/1.1 clone --quiet --branch "$GIT_BRANCH" "$GIT_REPO" repo
+            cd repo
+            git checkout --quiet {{inputs.parameters.commit}}
+            exec uv run --locked --no-dev run.py --resume {{inputs.parameters.run_id}} --workers "$WORKERS" --fail-if-incomplete
+        resources: *resources
+        env: *env

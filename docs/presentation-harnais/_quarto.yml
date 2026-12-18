@@ -1,0 +1,5 @@
+# Projet Quarto de la présentation (diapositives), séparé de la méthodologie et jamais publié :
+#   quarto preview docs/presentation-harnais   (ou quarto render : -> index.html, un seul fichier)
+# La présentation s'appelle index.qmd : sans fichier index, Quarto refuse de prévisualiser le dossier.
+project:
+  type: default

@@ -5,6 +5,7 @@ project:
   output-dir: _site
   render:
     - methodologie.qmd   # seul document du site (les .py du dossier ne sont pas rendus)
+                         # presentation-harnais/ (diapositives) est un projet à part, jamais publié
 
 lang: fr
 

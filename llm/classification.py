@@ -23,7 +23,7 @@ from pathlib import Path
 from string import Template
 
 from common.s3 import S3_DIR, read_bytes
-from llm.websearch import run_agent
+from llm.websearch import DEFAULT_RESULTS, MAX_RESULTS, MAX_SEARCHES, run_agent
 
 # Les chemins sont relatifs à ce fichier, pour fonctionner quel que soit le
 # dossier depuis lequel on lance la commande.
@@ -34,12 +34,13 @@ DEFAULT_NOMENCLATURE = f"{S3_DIR}/nmcl_magasins_exemples.csv"
 SEPARATEUR_EXEMPLES = " | "
 CONFIANCES = ("haute", "moyenne", "basse")
 
-# Consignes d'usage de la recherche web, selon le mode (variable $consignes_recherche du prompt).
+# Consignes d'usage de la recherche web, selon le mode (variable $consignes_recherche du prompt) ;
+# {max_recherches} est remplacé par le maximum du run.
 CONSIGNES_RECHERCHE = {
     True: "- Fais toujours au moins une recherche avant de répondre, même si tu crois connaître l'enseigne "
-          "ou si l'activité te semble évidente (3 recherches au maximum).",
+          "ou si l'activité te semble évidente (nombre maximal de recherches : {max_recherches}).",
     False: "- Si tu ne connais pas l'enseigne avec certitude, ou si le nom est ambigu, utilise l'outil "
-           "web_search (3 recherches au maximum).\n"
+           "web_search (nombre maximal de recherches : {max_recherches}).\n"
            "- Si l'activité est évidente à partir du nom, ne fais pas de recherche.",
 }
 
@@ -71,7 +72,7 @@ def load_examples(path: str | Path = DEFAULT_NOMENCLATURE) -> dict[str, list[str
 
 def build_prompt(
     libelle: str, ville: str, nomenclature: dict[str, str], exemples: dict[str, list[str]] | None = None,
-    force_search: bool = False,
+    force_search: bool = False, max_searches: int = MAX_SEARCHES, max_results: int = MAX_RESULTS,
 ) -> str:
     """Remplit le modèle de prompt avec la nomenclature (et ses exemples annotés) et l'enseigne à classer.
 
@@ -89,7 +90,9 @@ def build_prompt(
     return template.substitute(
         nomenclature="\n".join(lignes),
         libelle=libelle,
-        consignes_recherche=CONSIGNES_RECHERCHE[force_search],
+        consignes_recherche=CONSIGNES_RECHERCHE[force_search].format(max_recherches=max_searches),
+        resultats_defaut=min(DEFAULT_RESULTS, max_results),
+        max_resultats=max_results,
         ville=ville or "(non renseignée)",
     )
 
@@ -143,6 +146,7 @@ def copy_stats(result: dict, stats: dict, start: float) -> None:
 def classify_with_llm(
     label: str, city: str, nomenclature: dict[str, str], provider: str | None = None,
     websearch: bool = True, exemples: dict[str, list[str]] | None = None, force_search: bool = False,
+    max_searches: int = MAX_SEARCHES, max_results: int = MAX_RESULTS,
 ) -> dict:
     """Classe une enseigne avec le LLM (et la recherche web si le modèle la juge utile).
 
@@ -178,10 +182,10 @@ def classify_with_llm(
     start = time.monotonic()
     try:
         force_search = force_search and websearch  # sans outil, pas de recherche à imposer
-        prompt = build_prompt(label, city, nomenclature, exemples, force_search)
+        prompt = build_prompt(label, city, nomenclature, exemples, force_search, max_searches, max_results)
         answer, searches = run_agent(
             [{"role": "user", "content": prompt}], provider, stats=stats, verbose=False,
-            websearch=websearch, force_search=force_search,
+            websearch=websearch, force_search=force_search, max_searches=max_searches, max_results=max_results,
         )
     except Exception as e:  # réseau, clé invalide, fournisseur de recherche, etc.
         result["error"] = f"{type(e).__name__}: {e}"

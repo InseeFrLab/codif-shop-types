@@ -1938,7 +1938,7 @@
    "x": 1550,
    "y": 699.75,
    "width": 306.375,
-   "height": 112.5,
+   "height": 225.0,
    "angle": 0,
    "strokeColor": "#555555",
    "backgroundColor": "transparent",
@@ -1958,13 +1958,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "text": "Par défaut, une première recherche web\n(SearXNG ou Serper) est imposée au\nmodèle ; avec --no-force-search, il\ndécide seul s'il cherche. Il lit les\nrésultats et peut recommencer, 5 fois\nau plus.",
+   "text": "Par défaut, une première recherche web\n(SearXNG ou Serper) est imposée au\nmodèle ; avec --no-force-search, il\ndécide seul s'il cherche. Il choisit\ncombien de résultats lire (5 par\ndéfaut, jusqu'à 10 si les premiers ne\nsuffisent pas). Si ce qu'il a lu ne\npermet pas de conclure, il peut\nchercher à nouveau, avec une autre\nrequête ou plus de résultats : 3\nrecherches au plus par défaut (--max-\nsearches, --max-results).",
    "fontSize": 15,
    "fontFamily": 2,
    "textAlign": "left",
    "verticalAlign": "middle",
    "containerId": null,
-   "originalText": "Par défaut, une première recherche web\n(SearXNG ou Serper) est imposée au\nmodèle ; avec --no-force-search, il\ndécide seul s'il cherche. Il lit les\nrésultats et peut recommencer, 5 fois\nau plus.",
+   "originalText": "Par défaut, une première recherche web\n(SearXNG ou Serper) est imposée au\nmodèle ; avec --no-force-search, il\ndécide seul s'il cherche. Il choisit\ncombien de résultats lire (5 par\ndéfaut, jusqu'à 10 si les premiers ne\nsuffisent pas). Si ce qu'il a lu ne\npermet pas de conclure, il peut\nchercher à nouveau, avec une autre\nrequête ou plus de résultats : 3\nrecherches au plus par défaut (--max-\nsearches, --max-results).",
    "lineHeight": 1.25,
    "autoResize": true
   },
@@ -1972,7 +1972,7 @@
    "id": "L8",
    "type": "rectangle",
    "x": 1310,
-   "y": 872.25,
+   "y": 984.75,
    "width": 230,
    "height": 54.5,
    "angle": 0,
@@ -2016,7 +2016,7 @@
    "id": "L8_t",
    "type": "text",
    "x": 1328.25,
-   "y": 888.25,
+   "y": 1000.75,
    "width": 193.5,
    "height": 22.5,
    "angle": 0,
@@ -2052,7 +2052,7 @@
    "id": "aL8",
    "type": "text",
    "x": 1310,
-   "y": 940.75,
+   "y": 1053.25,
    "width": 475.6875,
    "height": 75.0,
    "angle": 0,
@@ -2386,7 +2386,7 @@
    "x": 1425.0,
    "y": 685.75,
    "width": 0.0,
-   "height": 186.5,
+   "height": 299.0,
    "angle": 0,
    "strokeColor": "#3a3a3a",
    "backgroundColor": "transparent",
@@ -2413,7 +2413,7 @@
     ],
     [
      0.0,
-     186.5
+     299.0
     ]
    ],
    "lastCommittedPoint": null,
@@ -3660,7 +3660,7 @@
    "id": "O2",
    "type": "rectangle",
    "x": 2100.0,
-   "y": 861.0,
+   "y": 973.5,
    "width": 240,
    "height": 77.0,
    "angle": 0,
@@ -3704,7 +3704,7 @@
    "id": "O2_t",
    "type": "text",
    "x": 2142.6,
-   "y": 877.0,
+   "y": 989.5,
    "width": 154.79999999999998,
    "height": 45.0,
    "angle": 0,
@@ -3740,7 +3740,7 @@
    "id": "aO2",
    "type": "text",
    "x": 2030,
-   "y": 952.0,
+   "y": 1064.5,
    "width": 370.87499999999994,
    "height": 225.0,
    "angle": 0,
@@ -3776,7 +3776,7 @@
    "id": "L8O2",
    "type": "arrow",
    "x": 1540,
-   "y": 899.5,
+   "y": 1012.0,
    "width": 560.0,
    "height": 0.0,
    "angle": 0,
@@ -3827,9 +3827,9 @@
    "id": "L8O1",
    "type": "arrow",
    "x": 1540,
-   "y": 887.5,
+   "y": 1000.0,
    "width": 560.0,
-   "height": 544.0,
+   "height": 656.5,
    "angle": 0,
    "strokeColor": "#3a3a3a",
    "backgroundColor": "transparent",
@@ -3860,11 +3860,11 @@
     ],
     [
      400,
-     -544.0
+     -656.5
     ],
     [
      560.0,
-     -544.0
+     -656.5
     ]
    ],
    "lastCommittedPoint": null,
@@ -4032,11 +4032,11 @@
     ],
     [
      1830,
-     162.5
+     275.0
     ],
     [
      1720.0,
-     162.5
+     275.0
     ]
    ],
    "lastCommittedPoint": null,
@@ -4140,11 +4140,11 @@
     ],
     [
      1972.925,
-     323.0
+     435.5
     ],
     [
      1842.925,
-     323.0
+     435.5
     ]
    ],
    "lastCommittedPoint": null,

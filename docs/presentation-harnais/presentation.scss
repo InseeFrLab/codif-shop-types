@@ -1,0 +1,54 @@
+/*-- scss:defaults --*/
+// Bleu marine de la méthodologie et du schéma (NAVY dans gen_processus.py)
+$presentation-heading-color: #000091;
+$link-color: #000091;
+$presentation-font-size-root: 28px;
+$code-block-font-size: 0.6em;
+
+/*-- scss:rules --*/
+.reveal h1, .reveal h2 { font-weight: 700; }
+.reveal .slide-number { color: #000091; }
+.reveal .petit { font-size: 0.75em; }
+.reveal .gris { color: #6a6a6a; }
+.reveal .encadre {
+  border-left: 4px solid #000091;
+  background: #f3f3fb;
+  padding: 0.3em 0.8em;
+  margin-top: 0.6em;
+}
+
+// Diapositive du code : deux colonnes de code côte à côte
+.reveal .code-dense pre { font-size: 0.42em; }
+// Diagrammes Mermaid : jamais plus hauts que la place disponible
+.reveal .cell-output-display svg, .reveal pre.mermaid svg { max-height: 430px; }
+// Diapositive de la boucle : diagramme plus haut (deux tours de recherche)
+.reveal .boucle .cell-output-display svg, .reveal .boucle pre.mermaid svg { max-height: 490px; }
+// Diapositive « Le besoin » : deux petits tableaux d'exemples côte à côte
+.reveal .exemples { font-size: 0.62em; margin-top: 0.4em; }
+.reveal .exemples table { width: 100%; }
+.reveal .exemples td, .reveal .exemples th { padding: 0.2em 0.4em; }
+// Diapositive du function calling : étapes à gauche, en plus petit, avec leur exemple JSON
+.reveal .code-dense .etapes { font-size: 0.7em; }
+.reveal .code-dense .etapes pre { font-size: 0.65em; }
+.reveal .code-dense .etapes li { margin-bottom: 0.35em; }
+.reveal .omis { font-size: 0.6em; color: #6a6a6a; }
+// Diapositive de la boucle : les trois garde-fous, en petit sous le diagramme
+.reveal .regles { font-size: 0.6em; margin-top: 0.3em; }
+.reveal .regles li { margin-bottom: 0.1em; }
+
+// Diapositive Serper : intertitres, et résultats présentés comme une page de recherche
+.reveal .rubrique {
+  display: block; margin: 0.5em 0 0.2em;
+  color: #000091; font-weight: 700; font-size: 0.8em;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.reveal .resultat {
+  border: 1px solid #dadce0; border-radius: 8px;
+  padding: 0.35em 0.7em; margin: 0.4em 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  font-size: 0.8em; line-height: 1.3;
+}
+.reveal .resultat.retenu { border-left: 5px solid #000091; }
+.reveal .resultat .titre { display: block; color: #1a0dab; font-weight: 600; }
+.reveal .resultat .url { display: block; color: #188038; font-size: 0.85em; }
+.reveal .resultat .extrait { display: block; color: #4d5156; font-size: 0.9em; }
