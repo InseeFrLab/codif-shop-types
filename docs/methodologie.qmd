@@ -151,28 +151,31 @@ reproductible, ne reçoit donc que ce que les regex ne savent pas coder sans ris
   `rules.evaluate_rules` : un libellé annoté ne doit **jamais** recevoir un autre code que le sien.
   Il est accepté, en revanche, qu'il ne soit pas codé.
 - **Niveaux.** Quand plusieurs règles matchent, la règle du niveau le plus bas l'emporte :
-  - 0 : composés prioritaires (60 règles). Une expression de plusieurs mots change le sens d'un mot
+  - 0 : composés prioritaires (61 règles). Une expression de plusieurs mots change le sens d'un mot
     qu'elle contient : `CARREFOUR` seul est codé 111 (hypermarché), mais `STATION CARREFOUR` est codé
     235 (station-service). De même, `FNAC` donne 221 (grande surface culture) mais `FNAC COM` donne
     313 (boutique en ligne), et `RESTAURANT SCOLAIRE` donne 421 (restauration scolaire) et non 411 ;
-  - 1 : marques et mots spécifiques (195 règles) : `DECATHLON` → 221, `PIZZERIA` → 411,
+  - 1 : marques et mots spécifiques (197 règles) : `DECATHLON` → 221, `PIZZERIA` → 411,
     `PISCINE` → 622 ;
   - 2 : mots génériques faibles (11 règles), comme `HOTEL`, `CHAUSSURES` ou `ASSOCIATION`. Ils ne
     codent que si rien d'autre ne matche : `CHAUSSURES` seul donne 233 (équipement de la personne),
     mais `CHAUSSURES DECATHLON` donne 221 et `HOTEL CAMPING` donne 512 (camping).
 - **Pas d'extrapolation.** Si plusieurs codes différents matchent au niveau gagnant, le libellé est
-  `ambigu` et part au LLM : `SUPER U LIDL`, par exemple. Les marques qui existent sous plusieurs formats
+  `ambigu` et part au LLM : `SUPER U LIDL`, par exemple, ou `LA BOUCHERIE`, qui peut désigner un
+  restaurant de la chaîne La Boucherie (411) ou un boucher (129) : le LLM tranche avec la commune. Les marques qui existent sous plusieurs formats
   (Carrefour, Leclerc, Intermarché, Casino) n'ont de règle que pour les formes que la liste annotée
   distingue. Le mot « marché » n'est jamais une règle à lui seul.
 - **Tiers.** Le *tier* (mot anglais : « catégorie ») d'une règle indique son **origine**, et donc
   sa fiabilité. Il est indépendant du niveau : le niveau décide quelle règle l'emporte, le tier dit
   d'où vient la règle. Il apparaît comme lettre finale de l'identifiant (`412-03A`).
   - A (151 règles) : déduites directement de la liste annotée.
-  - B (115 règles) : extensions par analogie, à partir de connaissances extérieures (`VITO`, `ENGEN`,
+  - B (118 règles) : extensions par analogie, à partir de connaissances extérieures (`VITO`, `ENGEN`,
     `DR <nom>`, `BAR <nom>`…). Elles sont à relire, et on peut les désactiver avec `--tiers A`.
 - **Libellés sans lieu d'achat.** Le code `99` n'est posé par la regex que par des règles exactes,
   qui portent sur le libellé entier. `A DOMICILE` est codé `99`, mais `COIFFEUR A DOMICILE` reste
-  codé `623`.
+  codé `623`. De même, un achat en ligne sans nom de site (`INTERNET`, `SITE INTERNET`, `EN LIGNE`)
+  reçoit, par une règle exacte, le code de regroupement 31 (commerce sur internet) : on ne sait pas de
+  quel type de site il s'agit.
 - **Commerce plutôt que service.** La règle des soins personnels (623) code tout libellé qui contient
   `COIFFEUR`, `COIFFURE`, `INSTITUT DE BEAUTE`… sauf s'il contient aussi un mot qui désigne un
   commerce : `BOUTIQUE`, `COMPTOIR`, `MAGASIN`, `FOURNITURES`, `PRODUITS`, `GROSSISTE` ou `MATERIEL`
