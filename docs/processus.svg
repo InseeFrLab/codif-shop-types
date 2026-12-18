@@ -1,20 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 4 2495 2319.75" width="2495" height="2319.75">
-<rect x="-5" y="4" width="2495" height="2319.75" fill="#ffffff"/>
-<rect x="15" y="95" width="510" height="1306.25" fill="none" stroke="#cccccc" stroke-width="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 4 2495 2345.5" width="2495" height="2345.5">
+<rect x="-5" y="4" width="2495" height="2345.5" fill="#ffffff"/>
+<rect x="15" y="95" width="510" height="1332" fill="none" stroke="#cccccc" stroke-width="1"/>
 <rect x="15" y="95" width="510" height="40" fill="#000091" stroke="#000091" stroke-width="1"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="20" fill="#ffffff" text-anchor="start"><tspan x="40" y="122">1. Entrées, cache et préparation</tspan></text>
-<rect x="595" y="95" width="570" height="1306.25" fill="none" stroke="#cccccc" stroke-width="1"/>
+<rect x="595" y="95" width="570" height="1332" fill="none" stroke="#cccccc" stroke-width="1"/>
 <rect x="595" y="95" width="570" height="40" fill="#000091" stroke="#000091" stroke-width="1"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="20" fill="#ffffff" text-anchor="start"><tspan x="620" y="122">2. Règles regex</tspan></text>
-<rect x="1285" y="95" width="620" height="1306.25" fill="none" stroke="#cccccc" stroke-width="1"/>
+<rect x="1285" y="95" width="620" height="1332" fill="none" stroke="#cccccc" stroke-width="1"/>
 <rect x="1285" y="95" width="620" height="40" fill="#000091" stroke="#000091" stroke-width="1"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="20" fill="#ffffff" text-anchor="start"><tspan x="1310" y="122">3. LLM + recherche web</tspan></text>
-<rect x="2005" y="95" width="430" height="1306.25" fill="none" stroke="#cccccc" stroke-width="1"/>
+<rect x="2005" y="95" width="430" height="1332" fill="none" stroke="#cccccc" stroke-width="1"/>
 <rect x="2005" y="95" width="430" height="40" fill="#000091" stroke="#000091" stroke-width="1"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="20" fill="#ffffff" text-anchor="start"><tspan x="2030" y="122">4. Sorties</tspan></text>
-<rect x="15" y="1486.25" width="2420" height="817.5" fill="none" stroke="#cccccc" stroke-width="1"/>
-<rect x="15" y="1486.25" width="2420" height="40" fill="#000091" stroke="#000091" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="20" fill="#ffffff" text-anchor="start"><tspan x="40" y="1513.25">5. Ce qui sort, concrètement : le fichier codé et le cache du run</tspan></text>
+<rect x="15" y="1512" width="2420" height="817.5" fill="none" stroke="#cccccc" stroke-width="1"/>
+<rect x="15" y="1512" width="2420" height="40" fill="#000091" stroke="#000091" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="20" fill="#ffffff" text-anchor="start"><tspan x="40" y="1539">5. Ce qui sort, concrètement : le fichier codé et le cache du run</tspan></text>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="28" fill="#000091" text-anchor="start"><tspan x="40" y="51.3">Codage des enseignes dans la nomenclature de magasins : fonctionnement de run.py</tspan></text>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="40" y="80.62">Un run = « uv run run.py &lt;fichier&gt; » (reprise : --resume &lt;identifiant&gt;). Flèches pleines : le chemin d'une ligne du fichier. Pointillés : ce qui est lu en plus (nomenclature, réglages, cache). Bulles en pointillés : préparation faite une seule fois, avant les runs.</tspan></text>
 <rect x="40" y="170" width="220" height="77" fill="#eeeeee" stroke="#3a3a3a" stroke-width="1" stroke-dasharray="8 9"/>
@@ -52,28 +52,28 @@
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="1560" y="319.62">Seulement à la reprise d'un run</tspan><tspan x="1560" y="338.38">interrompu (--resume) : les couples</tspan><tspan x="1560" y="357.12">déjà classés par ce run sont relus</tspan><tspan x="1560" y="375.88">dans son cache, sans nouvel appel au</tspan><tspan x="1560" y="394.62">modèle.</tspan></text>
 <rect x="1310" y="458.75" width="230" height="54.5" fill="#ebe8f6" stroke="#3a3a3a" stroke-width="1"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="1425" y="492.3">Prompt</tspan></text>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="1560" y="473.38">Le prompt donne au modèle la</tspan><tspan x="1560" y="492.12">nomenclature et ses exemples annotés,</tspan><tspan x="1560" y="510.88">le libellé et la commune. Il demande</tspan><tspan x="1560" y="529.62">un code, une justification et une</tspan><tspan x="1560" y="548.38">confiance (haute, moyenne, basse) ; 99</tspan><tspan x="1560" y="567.12">si l'enseigne n'est que probable.</tspan></text>
-<rect x="1310" y="631.25" width="230" height="54.5" fill="#d9d3ee" stroke="#3a3a3a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="1425" y="664.8">Modèle llm.lab</tspan></text>
-<rect x="1660" y="631.25" width="220" height="54.5" fill="#cfdcf2" stroke="#3a3a3a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="1770" y="664.8">Recherche web</tspan></text>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="1550" y="714.38">Par défaut, une première recherche web</tspan><tspan x="1550" y="733.12">(SearXNG ou Serper) est imposée au</tspan><tspan x="1550" y="751.88">modèle ; avec --no-force-search, il</tspan><tspan x="1550" y="770.62">décide seul s'il cherche. Il choisit</tspan><tspan x="1550" y="789.38">combien de résultats lire (5 par</tspan><tspan x="1550" y="808.12">défaut, jusqu'à 10 si les premiers ne</tspan><tspan x="1550" y="826.88">suffisent pas). Si ce qu'il a lu ne</tspan><tspan x="1550" y="845.62">permet pas de conclure, il peut</tspan><tspan x="1550" y="864.38">chercher à nouveau, avec une autre</tspan><tspan x="1550" y="883.12">requête ou plus de résultats : 3</tspan><tspan x="1550" y="901.88">recherches au plus par défaut (--max-</tspan><tspan x="1550" y="920.62">searches, --max-results).</tspan></text>
-<rect x="1310" y="984.75" width="230" height="54.5" fill="#ebe8f6" stroke="#3a3a3a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="1425" y="1018.3">Vérification du code</tspan></text>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="1310" y="1067.88">Le code proposé doit exister dans la nomenclature. Sinon la</tspan><tspan x="1310" y="1086.62">ligne est marquée en erreur et sera retentée à la reprise.</tspan><tspan x="1310" y="1105.38">La confiance va dans la colonne llm_confidence : les lignes</tspan><tspan x="1310" y="1124.12">« basse » sont à relire.</tspan></text>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="1560" y="473.38">Le prompt, versionné dans Langfuse</tspan><tspan x="1560" y="492.12">(version fixée à la création du run),</tspan><tspan x="1560" y="510.88">donne au modèle la nomenclature et ses</tspan><tspan x="1560" y="529.62">exemples annotés, le libellé et la</tspan><tspan x="1560" y="548.38">commune. Il demande un code, une</tspan><tspan x="1560" y="567.12">justification et une confiance (haute,</tspan><tspan x="1560" y="585.88">moyenne, basse) ; 99 si l'enseigne</tspan><tspan x="1560" y="604.62">n'est que probable. Chaque couple</tspan><tspan x="1560" y="623.38">laisse une trace dans Langfuse :</tspan><tspan x="1560" y="642.12">messages, recherches, réponse.</tspan></text>
+<rect x="1310" y="706.25" width="230" height="54.5" fill="#d9d3ee" stroke="#3a3a3a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="1425" y="739.8">Modèle llm.lab</tspan></text>
+<rect x="1660" y="706.25" width="220" height="54.5" fill="#cfdcf2" stroke="#3a3a3a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="1770" y="739.8">Recherche web</tspan></text>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="1550" y="789.38">Par défaut, une première recherche web</tspan><tspan x="1550" y="808.12">(SearXNG ou Serper) est imposée au</tspan><tspan x="1550" y="826.88">modèle ; avec --no-force-search, il</tspan><tspan x="1550" y="845.62">décide seul s'il cherche. Il choisit</tspan><tspan x="1550" y="864.38">combien de résultats lire (5 par</tspan><tspan x="1550" y="883.12">défaut, jusqu'à 10 si les premiers ne</tspan><tspan x="1550" y="901.88">suffisent pas). Si ce qu'il a lu ne</tspan><tspan x="1550" y="920.62">permet pas de conclure, il peut</tspan><tspan x="1550" y="939.38">chercher à nouveau, avec une autre</tspan><tspan x="1550" y="958.12">requête ou plus de résultats : 3</tspan><tspan x="1550" y="976.88">recherches au plus par défaut (--max-</tspan><tspan x="1550" y="995.62">searches, --max-results).</tspan></text>
+<rect x="1310" y="1059.75" width="230" height="54.5" fill="#ebe8f6" stroke="#3a3a3a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="1425" y="1093.3">Vérification du code</tspan></text>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="1310" y="1142.88">Le code proposé doit exister dans la nomenclature. Sinon la</tspan><tspan x="1310" y="1161.62">ligne est marquée en erreur et sera retentée à la reprise.</tspan><tspan x="1310" y="1180.38">La confiance va dans la colonne llm_confidence : les lignes</tspan><tspan x="1310" y="1199.12">« basse » sont à relire.</tspan></text>
 <polyline points="1425,224.5 1425,305" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="1431.34,291.41 1425,305 1418.66,291.41" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="1425,382 1425,458.75" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="1431.34,445.16 1425,458.75 1418.66,445.16" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="middle"><tspan x="1425" y="425.27">non</tspan></text>
-<polyline points="1425,513.25 1425,631.25" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1431.34,617.66 1425,631.25 1418.66,617.66" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1540,648.5 1660,648.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1646.41,642.16 1660,648.5 1646.41,654.84" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1660,668.5 1540,668.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1553.59,674.84 1540,668.5 1553.59,662.16" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1425,685.75 1425,984.75" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1431.34,971.16 1425,984.75 1418.66,971.16" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1425,513.25 1425,706.25" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1431.34,692.66 1425,706.25 1418.66,692.66" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1540,723.5 1660,723.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1646.41,717.16 1660,723.5 1646.41,729.84" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1660,743.5 1540,743.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1553.59,749.84 1540,743.5 1553.59,737.16" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1425,760.75 1425,1059.75" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1431.34,1046.16 1425,1059.75 1418.66,1046.16" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="1120,599.75 1200,599.75 1200,197.25 1310,197.25" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="1296.41,190.91 1310,197.25 1296.41,203.59" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <rect x="40" y="424.75" width="220" height="54.5" fill="#eeeeee" stroke="#3a3a3a" stroke-width="1"/>
@@ -92,7 +92,7 @@
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="40" y="1149.88">nmcl_magasins_exemples.csv (S3) : les 76 codes, la</tspan><tspan x="40" y="1168.62">plupart avec des exemples annotés. Lue à chaque run :</tspan><tspan x="40" y="1187.38">elle est donnée au modèle dans le prompt, puis sert à</tspan><tspan x="40" y="1206.12">vérifier sa réponse.</tspan></text>
 <rect x="40" y="1270.25" width="220" height="54.5" fill="#eeeeee" stroke="#3a3a3a" stroke-width="1"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="150" y="1303.8">.env</tspan></text>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="40" y="1353.38">Les réglages : clé d'API llm.lab, nom du modèle,</tspan><tspan x="40" y="1372.12">moteur de recherche web utilisé.</tspan></text>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="40" y="1353.38">Les réglages : clé d'API llm.lab, nom du modèle,</tspan><tspan x="40" y="1372.12">moteur de recherche web utilisé, clés Langfuse.</tspan></text>
 <polyline points="260,452 300,452" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="286.41,445.66 300,452 286.41,458.34" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="504.15,452 620,452" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
@@ -106,198 +106,198 @@
 <polyline points="156.34,1030.66 150,1044.25 143.66,1030.66" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="260,1082.75 1230,1082.75 1230,486 1310,486" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5" stroke-dasharray="8 9.5"/>
 <polyline points="1296.41,479.66 1310,486 1296.41,492.34" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="260,1297.5 1260,1297.5 1260,658.5 1310,658.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5" stroke-dasharray="8 9.5"/>
-<polyline points="1296.41,652.16 1310,658.5 1296.41,664.84" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="260,1297.5 1260,1297.5 1260,733.5 1310,733.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5" stroke-dasharray="8 9.5"/>
+<polyline points="1296.41,727.16 1310,733.5 1296.41,739.84" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <rect x="2100" y="305" width="240" height="77" fill="#fbefc9" stroke="#3a3a3a" stroke-width="1"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="2220" y="338.55">Cache du run</tspan><tspan x="2220" y="361.05">(local + S3)</tspan></text>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="2030" y="410.62">Chaque réponse réussie est ajoutée à un</tspan><tspan x="2030" y="429.38">fichier local dès qu'elle arrive, et toutes</tspan><tspan x="2030" y="448.12">les 100 réponses, un Parquet est déposé dans</tspan><tspan x="2030" y="466.88">cache/ du dossier du run sur le S3. Après un</tspan><tspan x="2030" y="485.62">crash, --resume &lt;identifiant&gt; reprend le run</tspan><tspan x="2030" y="504.38">là où il s'était arrêté. Quand le run est</tspan><tspan x="2030" y="523.12">complet, le cache fait doublon avec la sortie</tspan><tspan x="2030" y="541.88">et il est supprimé.</tspan></text>
-<rect x="2100" y="973.5" width="240" height="77" fill="#d5eedd" stroke="#3a3a3a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="2220" y="1007.05">Fichier codé</tspan><tspan x="2220" y="1029.55">(_coded.parquet)</tspan></text>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="2030" y="1079.12">Écrit à la fin du run (et réécrit à chaque</tspan><tspan x="2030" y="1097.88">reprise) : il contient tout ce qui a été codé,</tspan><tspan x="2030" y="1116.62">avec le détail des recherches (trace_json). Il</tspan><tspan x="2030" y="1135.38">est écrit dans le dossier du run</tspan><tspan x="2030" y="1154.12">(runs/&lt;identifiant&gt;/ sur le S3 par défaut), à</tspan><tspan x="2030" y="1172.88">côté de run.json (entrée et options du run).</tspan><tspan x="2030" y="1191.62">Juste avant l'écriture, un contrôle de</tspan><tspan x="2030" y="1210.38">cohérence regroupe les libellés équivalents</tspan><tspan x="2030" y="1229.12">(SAS, pluriel, article : « LES VERGERS DE</tspan><tspan x="2030" y="1247.88">VENDEE » = « VERGER DE VENDEE ») et signale</tspan><tspan x="2030" y="1266.62">ceux qui ont des codes différents (colonne</tspan><tspan x="2030" y="1285.38">coherence_codes). Voir l'exemple en bas.</tspan></text>
-<polyline points="1540,1012 2100,1012" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="2086.41,1005.66 2100,1012 2086.41,1018.34" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="1540,1000 1940,1000 1940,343.5 2100,343.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<rect x="2100" y="1048.5" width="240" height="77" fill="#d5eedd" stroke="#3a3a3a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="18" fill="#161616" text-anchor="middle"><tspan x="2220" y="1082.05">Fichier codé</tspan><tspan x="2220" y="1104.55">(_coded.parquet)</tspan></text>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="2030" y="1154.12">Écrit à la fin du run (et réécrit à chaque</tspan><tspan x="2030" y="1172.88">reprise) : il contient tout ce qui a été codé,</tspan><tspan x="2030" y="1191.62">avec le détail des recherches (trace_json), la</tspan><tspan x="2030" y="1210.38">version du prompt et le lien vers la trace</tspan><tspan x="2030" y="1229.12">Langfuse de chaque couple. Il est écrit dans</tspan><tspan x="2030" y="1247.88">le dossier du run (runs/&lt;identifiant&gt;/ sur le</tspan><tspan x="2030" y="1266.62">S3 par défaut), à côté de run.json (entrée et</tspan><tspan x="2030" y="1285.38">options du run). Juste avant l'écriture, un</tspan><tspan x="2030" y="1304.12">contrôle de cohérence regroupe les libellés</tspan><tspan x="2030" y="1322.88">équivalents (SAS, pluriel, article : « LES</tspan><tspan x="2030" y="1341.62">VERGERS DE VENDEE » = « VERGER DE VENDEE ») et</tspan><tspan x="2030" y="1360.38">signale ceux qui ont des codes différents</tspan><tspan x="2030" y="1379.12">(colonne coherence_codes). Voir l'exemple en</tspan><tspan x="2030" y="1397.88">bas.</tspan></text>
+<polyline points="1540,1087 2100,1087" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="2086.41,1080.66 2100,1087 2086.41,1093.34" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="1540,1075 1940,1075 1940,343.5 2100,343.5" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="2086.41,337.16 2100,343.5 2086.41,349.84" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <polyline points="2220,305 2220,277 1485,277 1485,305" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5" stroke-dasharray="8 9.5"/>
 <polyline points="1490.92,292.31 1485,305 1479.08,292.31" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
 <text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="middle"><tspan x="1852.5" y="281.9">relu à la reprise (--resume)</tspan></text>
-<polyline points="620,737 608,737 608,1426.25 2450,1426.25 2450,1012 2340,1012" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="2353.59,1018.34 2340,1012 2353.59,1005.66" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="middle"><tspan x="1529" y="1431.15">code posé par la regex : directement dans le fichier codé</tspan></text>
-<polyline points="497.07,590.5 580,590.5 580,1456.25 2470,1456.25 2470,1026 2340,1026" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<polyline points="2353.59,1032.34 2340,1026 2353.59,1019.66" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="middle"><tspan x="1525" y="1461.15">prédiction reprise du cache (--cache) : directement dans le fichier codé</tspan></text>
-<polyline points="44,1608.25 486,1608.25" fill="none" stroke-linejoin="round" stroke="#555555" stroke-width="2"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#555555" text-anchor="start"><tspan x="46" y="1597.9">colonnes du fichier d'entrée</tspan></text>
-<polyline points="494,1608.25 2136,1608.25" fill="none" stroke-linejoin="round" stroke="#1e7a3c" stroke-width="2"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#1e7a3c" text-anchor="start"><tspan x="496" y="1597.9">colonnes ajoutées par run.py (extrait : il y en a d'autres)</tspan></text>
-<rect x="40" y="1616.25" width="220" height="34" fill="#eeeeee" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1638.15">libelle</tspan></text>
-<rect x="40" y="1650.25" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1672.15">SUPER U</tspan></text>
-<rect x="40" y="1684.25" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1706.15">ELEPHANT BLEU</tspan></text>
-<rect x="40" y="1718.25" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1740.15">A KABOUL</tspan></text>
-<rect x="40" y="1752.25" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1774.15">VERGER DE VENDEE</tspan></text>
-<rect x="40" y="1786.25" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1808.15">LES VERGERS DE VENDEE</tspan></text>
-<rect x="40" y="1820.25" width="220" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="48" y="1842.15">LE FOURNIL DE LA GARE</tspan></text>
-<rect x="40" y="1854.25" width="220" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="48" y="1876.15">ILLISIBLE</tspan></text>
-<rect x="40" y="1888.25" width="220" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="48" y="1910.15">NOUVELLE ENSEIGNE</tspan></text>
-<rect x="260" y="1616.25" width="230" height="34" fill="#eeeeee" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1638.15">city</tspan></text>
-<rect x="260" y="1650.25" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1672.15">ERQUY</tspan></text>
-<rect x="260" y="1684.25" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1706.15">COUDEKERQUE-BRANCHE</tspan></text>
-<rect x="260" y="1718.25" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1740.15">ALENCON</tspan></text>
-<rect x="260" y="1752.25" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1774.15">SAINT-GILLES-CROIX-DE-VIE</tspan></text>
-<rect x="260" y="1786.25" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1808.15">OLONNE-SUR-MER</tspan></text>
-<rect x="260" y="1820.25" width="230" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="268" y="1842.15">VANNES</tspan></text>
-<rect x="260" y="1854.25" width="230" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="260" y="1888.25" width="230" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="268" y="1910.15">LYON</tspan></text>
-<rect x="490" y="1616.25" width="70" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1638.15">code</tspan></text>
-<rect x="490" y="1650.25" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1672.15">112</tspan></text>
-<rect x="490" y="1684.25" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1706.15">641</tspan></text>
-<rect x="490" y="1718.25" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1740.15">411</tspan></text>
-<rect x="490" y="1752.25" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1774.15">323</tspan></text>
-<rect x="490" y="1786.25" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1808.15">129</tspan></text>
-<rect x="490" y="1820.25" width="70" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="498" y="1842.15">121</tspan></text>
-<rect x="490" y="1854.25" width="70" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="498" y="1876.15">99</tspan></text>
-<rect x="490" y="1888.25" width="70" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="560" y="1616.25" width="330" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1638.15">store_type</tspan></text>
-<rect x="560" y="1650.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1672.15">Supermarchés, magasins multi-commerces</tspan></text>
-<rect x="560" y="1684.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1706.15">Service d'entretien, de réparation…</tspan></text>
-<rect x="560" y="1718.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1740.15">Restauration classique</tspan></text>
-<rect x="560" y="1752.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1774.15">Vente du producteur</tspan></text>
-<rect x="560" y="1786.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1808.15">Autres commerces alimentaires spécialisés…</tspan></text>
-<rect x="560" y="1820.25" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="568" y="1842.15">Boulangerie, pâtisserie, viennoiserie…</tspan></text>
-<rect x="560" y="1854.25" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="568" y="1876.15">Commerce sans précision</tspan></text>
-<rect x="560" y="1888.25" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="890" y="1616.25" width="95" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1638.15">method</tspan></text>
-<rect x="890" y="1650.25" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1672.15">regex</tspan></text>
-<rect x="890" y="1684.25" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1706.15">regex</tspan></text>
-<rect x="890" y="1718.25" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1740.15">llm</tspan></text>
-<rect x="890" y="1752.25" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1774.15">llm</tspan></text>
-<rect x="890" y="1786.25" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1808.15">llm</tspan></text>
-<rect x="890" y="1820.25" width="95" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="898" y="1842.15">llm</tspan></text>
-<rect x="890" y="1854.25" width="95" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="898" y="1876.15">regex</tspan></text>
-<rect x="890" y="1888.25" width="95" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="898" y="1910.15">pending</tspan></text>
-<rect x="985" y="1616.25" width="270" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="993" y="1638.15">cache_source</tspan></text>
-<rect x="985" y="1650.25" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="985" y="1684.25" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="985" y="1718.25" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="985" y="1752.25" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="985" y="1786.25" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="985" y="1820.25" width="270" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="993" y="1842.15">runs/&lt;identifiant&gt;/…_coded.parquet</tspan></text>
-<rect x="985" y="1854.25" width="270" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="985" y="1888.25" width="270" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1255" y="1616.25" width="130" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1263" y="1638.15">regex_rules</tspan></text>
-<rect x="1255" y="1650.25" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1263" y="1672.15">112-01A</tspan></text>
-<rect x="1255" y="1684.25" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1263" y="1706.15">641-03A</tspan></text>
-<rect x="1255" y="1718.25" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1255" y="1752.25" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1255" y="1786.25" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1255" y="1820.25" width="130" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1255" y="1854.25" width="130" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1263" y="1876.15">99-01A</tspan></text>
-<rect x="1255" y="1888.25" width="130" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1385" y="1616.25" width="135" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1638.15">llm_websearch</tspan></text>
-<rect x="1385" y="1650.25" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1385" y="1684.25" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1385" y="1718.25" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1740.15">true</tspan></text>
-<rect x="1385" y="1752.25" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1774.15">true</tspan></text>
-<rect x="1385" y="1786.25" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1808.15">true</tspan></text>
-<rect x="1385" y="1820.25" width="135" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1393" y="1842.15">true</tspan></text>
-<rect x="1385" y="1854.25" width="135" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1385" y="1888.25" width="135" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1520" y="1616.25" width="140" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1638.15">llm_confidence</tspan></text>
-<rect x="1520" y="1650.25" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1520" y="1684.25" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1520" y="1718.25" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1740.15">haute</tspan></text>
-<rect x="1520" y="1752.25" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1774.15">haute</tspan></text>
-<rect x="1520" y="1786.25" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1808.15">moyenne</tspan></text>
-<rect x="1520" y="1820.25" width="140" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1528" y="1842.15">haute</tspan></text>
-<rect x="1520" y="1854.25" width="140" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1520" y="1888.25" width="140" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1660" y="1616.25" width="330" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1638.15">llm_justification</tspan></text>
-<rect x="1660" y="1650.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1660" y="1684.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1660" y="1718.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1740.15">A KABOUL est un restaurant…</tspan></text>
-<rect x="1660" y="1752.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1774.15">Les Vergers de Vendée est un producteur…</tspan></text>
-<rect x="1660" y="1786.25" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1808.15">…une enseigne de producteurs vendéens…</tspan></text>
-<rect x="1660" y="1820.25" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1668" y="1842.15">Boulangerie artisanale à Vannes…</tspan></text>
-<rect x="1660" y="1854.25" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1660" y="1888.25" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1990" y="1616.25" width="150" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1998" y="1638.15">coherence_codes</tspan></text>
-<rect x="1990" y="1650.25" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1990" y="1684.25" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1990" y="1718.25" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1990" y="1752.25" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1998" y="1774.15">129,323</tspan></text>
-<rect x="1990" y="1786.25" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1998" y="1808.15">129,323</tspan></text>
-<rect x="1990" y="1820.25" width="150" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1990" y="1854.25" width="150" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<rect x="1990" y="1888.25" width="150" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="40" y="1950.88">Lignes 1 à 5 : extraits réels de fichiers codés ; la colonne llm_confidence des lignes 3 à 5 est illustrative (extraits antérieurs à ce champ). Lignes</tspan><tspan x="40" y="1969.62">6 à 8 (en gris) : exemples fictifs d'une ligne reprise d'un run précédent avec --cache, d'un libellé qui n'est pas un magasin (codé 99) et d'une ligne</tspan><tspan x="40" y="1988.38">pas encore traitée.</tspan><tspan x="40" y="2007.12">« method » dit qui a posé le code : regex, llm, error (échec du LLM, retenté à la reprise) ou pending (pas encore traité, par exemple avec --limit ou</tspan><tspan x="40" y="2025.88">--no-llm).</tspan><tspan x="40" y="2044.62">« cache_source » : vide pour les lignes codées par ce run. Ligne 6, le couple était déjà codé dans la sortie d'un run précédent donnée à --cache : la</tspan><tspan x="40" y="2063.38">prédiction est reprise telle quelle, sans regex ni LLM (method, justification, recherches… sont ceux du run d'origine), et cache_source donne la</tspan><tspan x="40" y="2082.12">sortie du run qui l'a produite (l'origine, même si elle a été reprise plusieurs fois).</tspan><tspan x="40" y="2100.88">« regex_rules » donne les règles regex qui ont décidé, au format code-numéro-tier : 112-01A = 1re règle du code 112, tier A (déduite de la liste</tspan><tspan x="40" y="2119.62">annotée ; B = extension à relire). Vide si aucune règle ne reconnaît le libellé ; pour un libellé ambigu, elle liste les règles en conflit (ex.</tspan><tspan x="40" y="2138.38">413-04B,652-02A) et regex_candidate_codes les codes concernés.</tspan><tspan x="40" y="2157.12">« llm_websearch » : true quand le modèle a cherché sur le web avant de répondre, ce qui est le cas par défaut (une première recherche lui est</tspan><tspan x="40" y="2175.88">imposée).</tspan><tspan x="40" y="2194.62">« coherence_codes » : rempli par le contrôle de cohérence, à la fin du run. Lignes 4 et 5, deux écritures de la même enseigne ont reçu des codes</tspan><tspan x="40" y="2213.38">différents (323 et 129) : les deux lignes portent la liste des codes du groupe (ces deux lignes viennent de deux tests distincts, réunies ici comme si</tspan><tspan x="40" y="2232.12">elles étaient dans le même fichier). Le contrôle signale l'écart, il ne le corrige pas.</tspan><tspan x="40" y="2250.88">« llm_confidence » : confiance déclarée par le modèle (haute, moyenne, basse). Pour relire en priorité : les lignes « basse », les codes 99, puis les</tspan><tspan x="40" y="2269.62">lignes où coherence_codes n'est pas vide.</tspan></text>
-<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#8a6d00" text-anchor="start"><tspan x="1309.38" y="1949.9">Une ligne du cache du run</tspan></text>
-<rect x="1309.38" y="1968.25" width="321.61" height="235.25" fill="#fbefc9" stroke="#9a9a9a" stroke-width="1"/>
-<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="13" fill="#161616" text-anchor="start"><tspan x="1324.38" y="1992.92">{"label": "A KABOUL",</tspan><tspan x="1324.38" y="2009.17"> "city": "ALENCON",</tspan><tspan x="1324.38" y="2025.42"> "code": "411",</tspan><tspan x="1324.38" y="2041.67"> "confidence": "haute",</tspan><tspan x="1324.38" y="2057.93"> "justification": "A KABOUL est un</tspan><tspan x="1324.38" y="2074.18">    restaurant situé à Alençon…",</tspan><tspan x="1324.38" y="2090.43"> "model": "…", "provider": "serper",</tspan><tspan x="1324.38" y="2106.68"> "tokens": 4055,</tspan><tspan x="1324.38" y="2122.93"> "searches": "[ …1 recherche web… ]",</tspan><tspan x="1324.38" y="2139.18"> "calls": 2, "prompt_tokens": …,</tspan><tspan x="1324.38" y="2155.43"> "completion_tokens": …,</tspan><tspan x="1324.38" y="2171.68"> "duration_s": …, "inference_s": …,</tspan><tspan x="1324.38" y="2187.93"> "search_s": …}</tspan></text>
+<polyline points="620,737 608,737 608,1452 2450,1452 2450,1087 2340,1087" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="2353.59,1093.34 2340,1087 2353.59,1080.66" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="middle"><tspan x="1529" y="1456.9">code posé par la regex : directement dans le fichier codé</tspan></text>
+<polyline points="497.07,590.5 580,590.5 580,1482 2470,1482 2470,1101 2340,1101" fill="none" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<polyline points="2353.59,1107.34 2340,1101 2353.59,1094.66" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#3a3a3a" stroke-width="1.5"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="middle"><tspan x="1525" y="1486.9">prédiction reprise du cache (--cache) : directement dans le fichier codé</tspan></text>
+<polyline points="44,1634 486,1634" fill="none" stroke-linejoin="round" stroke="#555555" stroke-width="2"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#555555" text-anchor="start"><tspan x="46" y="1623.65">colonnes du fichier d'entrée</tspan></text>
+<polyline points="494,1634 2136,1634" fill="none" stroke-linejoin="round" stroke="#1e7a3c" stroke-width="2"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#1e7a3c" text-anchor="start"><tspan x="496" y="1623.65">colonnes ajoutées par run.py (extrait : il y en a d'autres)</tspan></text>
+<rect x="40" y="1642" width="220" height="34" fill="#eeeeee" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1663.9">libelle</tspan></text>
+<rect x="40" y="1676" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1697.9">SUPER U</tspan></text>
+<rect x="40" y="1710" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1731.9">ELEPHANT BLEU</tspan></text>
+<rect x="40" y="1744" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1765.9">A KABOUL</tspan></text>
+<rect x="40" y="1778" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1799.9">VERGER DE VENDEE</tspan></text>
+<rect x="40" y="1812" width="220" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="48" y="1833.9">LES VERGERS DE VENDEE</tspan></text>
+<rect x="40" y="1846" width="220" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="48" y="1867.9">LE FOURNIL DE LA GARE</tspan></text>
+<rect x="40" y="1880" width="220" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="48" y="1901.9">ILLISIBLE</tspan></text>
+<rect x="40" y="1914" width="220" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="48" y="1935.9">NOUVELLE ENSEIGNE</tspan></text>
+<rect x="260" y="1642" width="230" height="34" fill="#eeeeee" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1663.9">city</tspan></text>
+<rect x="260" y="1676" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1697.9">ERQUY</tspan></text>
+<rect x="260" y="1710" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1731.9">COUDEKERQUE-BRANCHE</tspan></text>
+<rect x="260" y="1744" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1765.9">ALENCON</tspan></text>
+<rect x="260" y="1778" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1799.9">SAINT-GILLES-CROIX-DE-VIE</tspan></text>
+<rect x="260" y="1812" width="230" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="268" y="1833.9">OLONNE-SUR-MER</tspan></text>
+<rect x="260" y="1846" width="230" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="268" y="1867.9">VANNES</tspan></text>
+<rect x="260" y="1880" width="230" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="260" y="1914" width="230" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="268" y="1935.9">LYON</tspan></text>
+<rect x="490" y="1642" width="70" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1663.9">code</tspan></text>
+<rect x="490" y="1676" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1697.9">112</tspan></text>
+<rect x="490" y="1710" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1731.9">641</tspan></text>
+<rect x="490" y="1744" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1765.9">411</tspan></text>
+<rect x="490" y="1778" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1799.9">323</tspan></text>
+<rect x="490" y="1812" width="70" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="498" y="1833.9">129</tspan></text>
+<rect x="490" y="1846" width="70" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="498" y="1867.9">121</tspan></text>
+<rect x="490" y="1880" width="70" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="498" y="1901.9">99</tspan></text>
+<rect x="490" y="1914" width="70" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="560" y="1642" width="330" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1663.9">store_type</tspan></text>
+<rect x="560" y="1676" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1697.9">Supermarchés, magasins multi-commerces</tspan></text>
+<rect x="560" y="1710" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1731.9">Service d'entretien, de réparation…</tspan></text>
+<rect x="560" y="1744" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1765.9">Restauration classique</tspan></text>
+<rect x="560" y="1778" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1799.9">Vente du producteur</tspan></text>
+<rect x="560" y="1812" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="568" y="1833.9">Autres commerces alimentaires spécialisés…</tspan></text>
+<rect x="560" y="1846" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="568" y="1867.9">Boulangerie, pâtisserie, viennoiserie…</tspan></text>
+<rect x="560" y="1880" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="568" y="1901.9">Commerce sans précision</tspan></text>
+<rect x="560" y="1914" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="890" y="1642" width="95" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1663.9">method</tspan></text>
+<rect x="890" y="1676" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1697.9">regex</tspan></text>
+<rect x="890" y="1710" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1731.9">regex</tspan></text>
+<rect x="890" y="1744" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1765.9">llm</tspan></text>
+<rect x="890" y="1778" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1799.9">llm</tspan></text>
+<rect x="890" y="1812" width="95" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="898" y="1833.9">llm</tspan></text>
+<rect x="890" y="1846" width="95" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="898" y="1867.9">llm</tspan></text>
+<rect x="890" y="1880" width="95" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="898" y="1901.9">regex</tspan></text>
+<rect x="890" y="1914" width="95" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="898" y="1935.9">pending</tspan></text>
+<rect x="985" y="1642" width="270" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="993" y="1663.9">cache_source</tspan></text>
+<rect x="985" y="1676" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="985" y="1710" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="985" y="1744" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="985" y="1778" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="985" y="1812" width="270" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="985" y="1846" width="270" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="993" y="1867.9">runs/&lt;identifiant&gt;/…_coded.parquet</tspan></text>
+<rect x="985" y="1880" width="270" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="985" y="1914" width="270" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1255" y="1642" width="130" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1263" y="1663.9">regex_rules</tspan></text>
+<rect x="1255" y="1676" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1263" y="1697.9">112-01A</tspan></text>
+<rect x="1255" y="1710" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1263" y="1731.9">641-03A</tspan></text>
+<rect x="1255" y="1744" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1255" y="1778" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1255" y="1812" width="130" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1255" y="1846" width="130" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1255" y="1880" width="130" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1263" y="1901.9">99-01A</tspan></text>
+<rect x="1255" y="1914" width="130" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1385" y="1642" width="135" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1663.9">llm_websearch</tspan></text>
+<rect x="1385" y="1676" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1385" y="1710" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1385" y="1744" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1765.9">true</tspan></text>
+<rect x="1385" y="1778" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1799.9">true</tspan></text>
+<rect x="1385" y="1812" width="135" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1393" y="1833.9">true</tspan></text>
+<rect x="1385" y="1846" width="135" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1393" y="1867.9">true</tspan></text>
+<rect x="1385" y="1880" width="135" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1385" y="1914" width="135" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1520" y="1642" width="140" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1663.9">llm_confidence</tspan></text>
+<rect x="1520" y="1676" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1520" y="1710" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1520" y="1744" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1765.9">haute</tspan></text>
+<rect x="1520" y="1778" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1799.9">haute</tspan></text>
+<rect x="1520" y="1812" width="140" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1528" y="1833.9">moyenne</tspan></text>
+<rect x="1520" y="1846" width="140" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1528" y="1867.9">haute</tspan></text>
+<rect x="1520" y="1880" width="140" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1520" y="1914" width="140" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1660" y="1642" width="330" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1663.9">llm_justification</tspan></text>
+<rect x="1660" y="1676" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1660" y="1710" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1660" y="1744" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1765.9">A KABOUL est un restaurant…</tspan></text>
+<rect x="1660" y="1778" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1799.9">Les Vergers de Vendée est un producteur…</tspan></text>
+<rect x="1660" y="1812" width="330" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1668" y="1833.9">…une enseigne de producteurs vendéens…</tspan></text>
+<rect x="1660" y="1846" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#6a6a6a" text-anchor="start"><tspan x="1668" y="1867.9">Boulangerie artisanale à Vannes…</tspan></text>
+<rect x="1660" y="1880" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1660" y="1914" width="330" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1990" y="1642" width="150" height="34" fill="#d5eedd" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="14" fill="#161616" text-anchor="start"><tspan x="1998" y="1663.9">coherence_codes</tspan></text>
+<rect x="1990" y="1676" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1990" y="1710" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1990" y="1744" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1990" y="1778" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1998" y="1799.9">129,323</tspan></text>
+<rect x="1990" y="1812" width="150" height="34" fill="#ffffff" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#161616" text-anchor="start"><tspan x="1998" y="1833.9">129,323</tspan></text>
+<rect x="1990" y="1846" width="150" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1990" y="1880" width="150" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<rect x="1990" y="1914" width="150" height="34" fill="#f6f6f6" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="15" fill="#555555" text-anchor="start"><tspan x="40" y="1976.62">Lignes 1 à 5 : extraits réels de fichiers codés ; la colonne llm_confidence des lignes 3 à 5 est illustrative (extraits antérieurs à ce champ). Lignes</tspan><tspan x="40" y="1995.38">6 à 8 (en gris) : exemples fictifs d'une ligne reprise d'un run précédent avec --cache, d'un libellé qui n'est pas un magasin (codé 99) et d'une ligne</tspan><tspan x="40" y="2014.12">pas encore traitée.</tspan><tspan x="40" y="2032.88">« method » dit qui a posé le code : regex, llm, error (échec du LLM, retenté à la reprise) ou pending (pas encore traité, par exemple avec --limit ou</tspan><tspan x="40" y="2051.62">--no-llm).</tspan><tspan x="40" y="2070.38">« cache_source » : vide pour les lignes codées par ce run. Ligne 6, le couple était déjà codé dans la sortie d'un run précédent donnée à --cache : la</tspan><tspan x="40" y="2089.12">prédiction est reprise telle quelle, sans regex ni LLM (method, justification, recherches… sont ceux du run d'origine), et cache_source donne la</tspan><tspan x="40" y="2107.88">sortie du run qui l'a produite (l'origine, même si elle a été reprise plusieurs fois).</tspan><tspan x="40" y="2126.62">« regex_rules » donne les règles regex qui ont décidé, au format code-numéro-tier : 112-01A = 1re règle du code 112, tier A (déduite de la liste</tspan><tspan x="40" y="2145.38">annotée ; B = extension à relire). Vide si aucune règle ne reconnaît le libellé ; pour un libellé ambigu, elle liste les règles en conflit (ex.</tspan><tspan x="40" y="2164.12">413-04B,652-02A) et regex_candidate_codes les codes concernés.</tspan><tspan x="40" y="2182.88">« llm_websearch » : true quand le modèle a cherché sur le web avant de répondre, ce qui est le cas par défaut (une première recherche lui est</tspan><tspan x="40" y="2201.62">imposée).</tspan><tspan x="40" y="2220.38">« coherence_codes » : rempli par le contrôle de cohérence, à la fin du run. Lignes 4 et 5, deux écritures de la même enseigne ont reçu des codes</tspan><tspan x="40" y="2239.12">différents (323 et 129) : les deux lignes portent la liste des codes du groupe (ces deux lignes viennent de deux tests distincts, réunies ici comme si</tspan><tspan x="40" y="2257.88">elles étaient dans le même fichier). Le contrôle signale l'écart, il ne le corrige pas.</tspan><tspan x="40" y="2276.62">« llm_confidence » : confiance déclarée par le modèle (haute, moyenne, basse). Pour relire en priorité : les lignes « basse », les codes 99, puis les</tspan><tspan x="40" y="2295.38">lignes où coherence_codes n'est pas vide.</tspan></text>
+<text xml:space="preserve" font-family="Helvetica, Arial, &quot;Liberation Sans&quot;, sans-serif" font-size="14" fill="#8a6d00" text-anchor="start"><tspan x="1309.38" y="1975.65">Une ligne du cache du run</tspan></text>
+<rect x="1309.38" y="1994" width="321.61" height="235.25" fill="#fbefc9" stroke="#9a9a9a" stroke-width="1"/>
+<text xml:space="preserve" font-family="&quot;Cascadia Code&quot;, Consolas, Menlo, &quot;DejaVu Sans Mono&quot;, monospace" font-size="13" fill="#161616" text-anchor="start"><tspan x="1324.38" y="2018.67">{"label": "A KABOUL",</tspan><tspan x="1324.38" y="2034.92"> "city": "ALENCON",</tspan><tspan x="1324.38" y="2051.18"> "code": "411",</tspan><tspan x="1324.38" y="2067.43"> "confidence": "haute",</tspan><tspan x="1324.38" y="2083.68"> "justification": "A KABOUL est un</tspan><tspan x="1324.38" y="2099.93">    restaurant situé à Alençon…",</tspan><tspan x="1324.38" y="2116.18"> "model": "…", "provider": "serper",</tspan><tspan x="1324.38" y="2132.43"> "tokens": 4055,</tspan><tspan x="1324.38" y="2148.68"> "searches": "[ …1 recherche web… ]",</tspan><tspan x="1324.38" y="2164.93"> "calls": 2, "prompt_tokens": …,</tspan><tspan x="1324.38" y="2181.18"> "completion_tokens": …,</tspan><tspan x="1324.38" y="2197.43"> "duration_s": …, "inference_s": …,</tspan><tspan x="1324.38" y="2213.68"> "search_s": …}</tspan></text>
 </svg>

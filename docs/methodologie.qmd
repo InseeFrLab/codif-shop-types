@@ -103,7 +103,8 @@ entrée Parquet (libellé, commune)
    consignes de recherche, les pièges d'interprétation et les règles de choix. Le modèle peut appeler
    l'outil `web_search` plusieurs fois avant de répondre, 3 au plus par défaut, et choisit le nombre
    de résultats de chaque recherche : 5 par défaut, 10 au plus
-   (@sec-function-calling, @sec-fournisseurs).
+   (@sec-function-calling, @sec-fournisseurs). Le prompt est la version de Langfuse fixée à la création
+   du run, et chaque couple y laisse une trace (@sec-langfuse).
 4. **Validation.** La réponse doit contenir un JSON dont le code existe dans la nomenclature. Sinon,
    la ligne passe en `method=error`. Chaque réponse valide est ajoutée au cache.
 5. **Cohérence** (`common/coherence.py`). Les libellés équivalents qui ont reçu des codes différents
@@ -125,12 +126,14 @@ entrée Parquet (libellé, commune)
 | `llm_tokens`, `llm_prompt_tokens`, `llm_completion_tokens` | Tokens consommés : total, prompt et réponse |
 | `llm_calls` | Nombre d'appels au modèle pour ce couple (1 + un par tour de recherche) |
 | `llm_duration_s`, `llm_inference_s`, `llm_search_s` | Durée du classement du couple, en secondes, dont l'attente du modèle et l'attente des recherches web (@sec-metriques) |
+| `llm_prompt_version` | Version Langfuse du prompt utilisé ; vide avec la copie locale (@sec-langfuse) |
+| `llm_trace_url` | Lien vers la trace Langfuse du couple : tout ce que le modèle a lu, cherché et répondu ; vide si Langfuse n'est pas configuré |
 | `error` | Message d'erreur si le LLM a échoué |
 | `coherence_codes` | Codes divergents du groupe de libellés équivalents (ex. `129,323`), vide si cohérent |
 | `trace_json` | Détail complet des recherches (requête, moteurs, et pour chaque résultat le titre, l'adresse et l'extrait lus par le modèle ; extraits absents des traces les plus anciennes) |
 
-Dans la sortie, `llm_websearch` est un booléen, `llm_search_count`, `llm_calls` et les colonnes
-de tokens sont des entiers, les durées sont des réels, et les cases vides valent `null`.
+Dans la sortie, `llm_websearch` est un booléen, `llm_search_count`, `llm_calls`, `llm_prompt_version`
+et les colonnes de tokens sont des entiers, les durées sont des réels, et les cases vides valent `null`.
 
 ## Hypothèses et choix {#sec-hypotheses}
 
@@ -483,8 +486,8 @@ Conséquence : un run sans cache n'est pas exactement reproductible.
 ### Le prompt et la lecture de la réponse {#sec-prompt}
 
 Pour chaque couple (libellé, commune), le modèle reçoit un seul message, le prompt, qui lui donne
-tout ce dont il a besoin pour décider. Ce texte est rédigé dans un fichier à part
-(`llm/prompts/classification.txt`) : on peut donc changer les consignes sans toucher au programme.
+tout ce dont il a besoin pour décider. Ce texte est versionné dans Langfuse, à part du programme : on
+peut donc changer les consignes sans toucher au code (@sec-langfuse).
 
 Le prompt commence par **le contexte** : les libellés viennent de l'enquête Budget de famille, où un
 ménage a noté où il a fait une dépense. Le modèle est prévenu qu'un libellé n'est pas toujours le nom
@@ -646,10 +649,54 @@ Deux précautions de lecture :
 - les couples sont traités en parallèle (@sec-parallelisme) : la somme des durées par couple dépasse
   donc le temps réel du run. C'est `llm_wall_s` et `couples_per_min` qui mesurent le débit.
 
+### Versions du prompt et traces : Langfuse {#sec-langfuse}
+
+[Langfuse](https://langfuse.com) est une plateforme de suivi des applications de LLM. Le SSP Cloud en
+héberge une instance (`langfuse.lab.sspcloud.fr`), où le projet a son espace. Elle sert à deux choses.
+
+**Versionner le prompt.** Le prompt de référence est dans Langfuse, sous le nom `classification`. Il
+contient des variables (`{{nomenclature}}`, `{{libelle}}`, `{{ville}}`…) que le programme remplit pour
+chaque couple. Sa *config* contient les deux variantes des consignes de recherche, selon que la
+recherche est imposée ou non. Chaque modification faite dans l'interface crée une version numérotée,
+que l'on peut comparer aux précédentes. Un run utilise la version qui porte l'étiquette `production`
+(ou celle demandée par `--prompt-label` ou `--prompt-version`) :
+
+- son numéro est noté dans `run.json` à la création du run, et une reprise recharge cette même
+  version, même si l'étiquette a été déplacée entre-temps ;
+- il est aussi dans la colonne `llm_prompt_version` de chaque ligne codée par le LLM, ce qui permet de
+  comparer deux versions du prompt sur les mêmes lignes ;
+- si Langfuse ne répond pas, le run s'arrête avant tout appel payant, plutôt que de partir avec un
+  autre prompt que celui voulu.
+
+Une copie locale du prompt est gardée dans le dépôt (`llm/prompts/classification.txt` et
+`classification.config.json`) : elle conserve l'historique dans git, sert de secours
+(`--prompt-source fichier`) et sert aux tests hors réseau. `uv run -m llm.prompt tirer` la remet à jour
+à partir de Langfuse.
+
+**Relire chaque décision.** Chaque couple envoyé au LLM laisse une *trace* dans Langfuse :
+
+- le prompt complet ;
+- chaque appel au modèle, avec les messages envoyés, la demande de recherche du modèle, les tokens et la
+  durée ;
+- chaque recherche web, avec la requête, le nombre de résultats demandé et le texte exact renvoyé au
+  modèle ;
+- la réponse finale (code, confiance, justification), ou l'erreur.
+
+Les traces d'un run forment une *session*, nommée par l'identifiant du run, et la colonne
+`llm_trace_url` mène directement à la trace d'une ligne. On voit ainsi d'un coup d'œil, pour un code
+douteux, sur quels résultats le modèle s'est appuyé et quelles requêtes il a essayées. La colonne
+`trace_json` garde une partie de ces informations (les recherches) dans la sortie elle-même.
+
+Les traces sont envoyées en arrière-plan. Un problème de Langfuse ne fait jamais échouer une ligne :
+au pire, le run continue sans traces, avec un avertissement. Une trace pèse quelques dizaines de
+kilo-octets, surtout à cause du prompt, renvoyé à chaque appel au modèle. Pour un très gros fichier,
+on peut n'en garder qu'une partie (`LANGFUSE_SAMPLE_RATE`). Les libellés de l'enquête restent sur
+l'infrastructure du SSP Cloud.
+
 ### Tests avant un run et pipeline Argo {#sec-tests}
 
-**Tests.** Avant un run, une suite de tests (`uv run pytest --reel`) vérifie les accès (S3, llm.lab,
-Serper), puis classe quelques magasins avec de vrais appels : un run complet, une reprise et une
+**Tests.** Avant un run, une suite de tests (`uv run pytest --reel`) vérifie les accès (S3, Langfuse
+et son prompt `production`, llm.lab, Serper), puis classe quelques magasins avec de vrais appels : un run complet, une reprise et une
 réutilisation de sorties (@sec-cache, @sec-cache-sorties). Le nombre d'appels est plafonné. Un accès S3
 expiré, une clé absente ou un modèle indisponible arrête les tests avant toute dépense. Les mêmes vérifications tournent hors réseau avec un faux
 modèle (`uv run pytest`). Les tests contrôlent que la chaîne fonctionne, pas la qualité du codage, qui se
@@ -659,7 +706,8 @@ mesure par l'annotation humaine (@sec-annotation).
 
 1. la vérification de l'entrée (fichier, colonnes, runs à réutiliser), puis les tests ;
 2. la partie gratuite du run : réutilisation de sorties précédentes si elle est demandée, puis règles
-   regex (`--no-llm`). Les lignes non codées restent en attente ;
+   regex (`--no-llm`). Les lignes non codées restent en attente. C'est ici que la version du prompt
+   est fixée (@sec-langfuse) ;
 3. la partie payante : le même run est repris (`--resume`) et n'envoie au LLM que les lignes en attente.
 
 Les lignes codées par la regex et celles du LLM sont donc traitées à part, mais restent dans le même run
