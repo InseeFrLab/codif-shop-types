@@ -47,6 +47,16 @@ spec:
       - name: workers
         value: "4"
 
+      # Prompt : "langfuse" (version de Langfuse, notée dans run.json) ou "fichier" (copie locale de la branche)
+      - name: prompt-source
+        value: "langfuse"
+      # Étiquette de la version Langfuse à utiliser
+      - name: prompt-label
+        value: "production"
+      # Numéro de version Langfuse (prend le pas sur l'étiquette) ; "" = l'étiquette
+      - name: prompt-version
+        value: ""
+
       # Lignes reprises du cache : "llm" (les lignes regex repassent par les règles actuelles) ou "regex llm"
       - name: cache-methods
         value: "llm"
