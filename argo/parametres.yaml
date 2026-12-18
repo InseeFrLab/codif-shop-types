@@ -17,7 +17,7 @@ spec:
 
       # Parquet à coder, sur le S3
       - name: input-file
-        value: "s3://projet-budget-famille/data/shop-types-classification/samples/liste_magasins_a_coder_n300_seed18_04122026.parquet"
+        value: "s3://projet-budget-famille/data/shop-types-classification/real-inputs/table_magasins_a_codif.parquet"
 
       # Runs dont on reprend les réponses : identifiants (comme run_04122026_1512_18_8d88) ou chemins *_coded.parquet, séparés par des espaces.
       # "" = pas de cache
@@ -47,6 +47,16 @@ spec:
       - name: workers
         value: "4"
 
+      # Prompt : "langfuse" (version de Langfuse, notée dans run.json) ou "fichier" (copie locale de la branche)
+      - name: prompt-source
+        value: "langfuse"
+      # Étiquette de la version Langfuse à utiliser
+      - name: prompt-label
+        value: "production"
+      # Numéro de version Langfuse (prend le pas sur l'étiquette) ; "" = l'étiquette
+      - name: prompt-version
+        value: ""
+
       # Lignes reprises du cache : "llm" (les lignes regex repassent par les règles actuelles) ou "regex llm"
       - name: cache-methods
         value: "llm"
@@ -63,4 +73,4 @@ spec:
 
       # Branche GitHub dont le code est utilisé
       - name: git-branch
-        value: "argo"
+        value: "main"

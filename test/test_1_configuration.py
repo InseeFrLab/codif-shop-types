@@ -23,6 +23,11 @@ def test_01_identifiants_serper():
     verifier_presentes("SERPER_API_KEY")
 
 
+def test_01_identifiants_langfuse():
+    # prompt versionné (lu par défaut par run.py) et traces : voir llm/prompt.py et llm/tracage.py
+    verifier_presentes("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL")
+
+
 def test_01_identifiants_s3():
     # AWS_SESSION_TOKEN n'est pas exigé : il est vide avec un compte de service. Le test 3 vérifie l'accès,
     # et son message d'échec signale un jeton vide.

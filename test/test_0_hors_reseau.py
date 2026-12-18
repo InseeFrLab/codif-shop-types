@@ -5,6 +5,8 @@ Seuls le client du modèle et Serper sont remplacés : règles, prompt, boucle d
 réponse, cache, reprise et écriture de la sortie sont ceux du pipeline.
 """
 
+import base64
+import io
 import json
 import re
 import threading
@@ -17,8 +19,10 @@ import pytest
 
 import common.s3
 import llm.classification
+import llm.prompt
 import llm.websearch
 import outils
+from llm import tracage
 import run
 from common.run_cache import read_metrics, read_run_info
 from common.search_providers import PROVIDERS
@@ -52,6 +56,15 @@ def fausse_recherche(query, max_results):
             "moteurs_utilises": ["google"], "moteurs_en_echec": [], "credits": 1}
 
 
+@pytest.fixture(autouse=True)
+def sans_langfuse(monkeypatch):
+    """Aucun test de ce fichier ne contacte Langfuse, même si le .env le configure : ni prompt, ni traces."""
+    for nom in (*tracage.VARIABLES, "LANGFUSE_HOST"):
+        monkeypatch.delenv(nom, raising=False)
+    for nom, valeur in (("_client", None), ("_coupe", False), ("_projet", None)):
+        monkeypatch.setattr(tracage, nom, valeur)
+
+
 @pytest.fixture
 def banc(tmp_path, monkeypatch):
     """run.py en local, avec le faux LLM et un garde-fou à part (celui de la session n'est pas touché)."""
@@ -75,7 +88,8 @@ def banc(tmp_path, monkeypatch):
     con = duckdb.connect()
     entree = outils.ecrire_jeu(con, str(tmp_path / "magasins_reduits.parquet"))
     avant = set(threading.enumerate())
-    yield Banc(con, entree, str(tmp_path / "runs"), tmp_path / "data", nomenclature, garde, ["--nomenclature", str(chemin)])
+    yield Banc(con, entree, str(tmp_path / "runs"), tmp_path / "data", nomenclature, garde,
+               ["--nomenclature", str(chemin), "--prompt-source", "fichier"])
     # Après un plafond, run.py rend la main sans attendre ses threads. Il faut les attendre ici, avant que
     # monkeypatch ne remette les vraies fonctions : avec --reel, un thread en retard ferait un vrai appel.
     for thread in set(threading.enumerate()) - avant:
@@ -291,6 +305,216 @@ def test_recherche_en_echec(banc, monkeypatch):
     assert r.code == 0 and all(x["llm_websearch"] for x in r.lignes if x["ID"] in IDS_LLM)
     with pytest.raises(AssertionError, match="aucune recherche web réussie.*403 crédit épuisé"):
         outils.verifier_sortie(r, banc.nomenclature)
+
+
+# --------------------------------------------------------------------------------------
+# Prompt versionné et traces Langfuse (vrai SDK, spans gardés en mémoire : rien ne part)
+# --------------------------------------------------------------------------------------
+class FauxPromptLangfuse:
+    """Ce que renvoie get_prompt du SDK : ici, la copie locale sous un numéro de version."""
+    def __init__(self, version: int, texte: str | None = None):
+        local = llm.prompt.lire_fichier()
+        self.name, self.version = llm.prompt.NOM, version
+        self.prompt = local.texte if texte is None else texte
+        self.config = {"consignes_recherche": local.consignes}
+
+
+@pytest.fixture
+def langfuse_memoire(monkeypatch):
+    """Le vrai client Langfuse, dont les spans restent en mémoire (adresse locale fermée : rien ne sort) ;
+    get_prompt renvoie la copie locale en version 7. Renvoie l'exportateur, et la liste des get_prompt reçus.
+    À demander avant banc : les threads du SDK existent alors avant que banc ne relève les siens."""
+    from langfuse import Langfuse
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    cle = f"pk-lf-test-{time.monotonic_ns()}"  # le SDK garde un client par clé publique
+    for nom, valeur in (("LANGFUSE_PUBLIC_KEY", cle), ("LANGFUSE_SECRET_KEY", "sk-lf-test"),
+                        ("LANGFUSE_BASE_URL", "http://127.0.0.1:9")):
+        monkeypatch.setenv(nom, valeur)
+    exportateur = InMemorySpanExporter()
+    client = Langfuse(public_key=cle, secret_key="sk-lf-test", base_url="http://127.0.0.1:9", span_exporter=exportateur)
+    demandes = []
+
+    def get_prompt(nom, *, version=None, label=None, **_):
+        demandes.append((nom, version, label))
+        return FauxPromptLangfuse(version or 7)
+    monkeypatch.setattr(client, "get_prompt", get_prompt)
+    monkeypatch.setattr(tracage, "_client", client)
+    monkeypatch.setattr(tracage, "_projet", "projet-test")
+    monkeypatch.setattr(tracage, "demarrer", lambda: "traces Langfuse : en mémoire (test)")
+    yield exportateur, demandes
+    client.shutdown()
+
+
+def spans_par_trace(exportateur) -> dict[int, list]:
+    traces: dict[int, list] = {}
+    for span in exportateur.get_finished_spans():
+        traces.setdefault(span.context.trace_id, []).append(span)
+    return traces
+
+
+def test_prompt_remplir():
+    assert llm.prompt.remplir("a {{x}} b {{ y }}", x="{{y}}", y=2) == "a {{y}} b 2"  # une seule passe
+    with pytest.raises(ValueError, match="sans valeur : y"):
+        llm.prompt.remplir("{{x}} {{y}}", x=1)
+
+
+def test_prompt_verifier():
+    local = llm.prompt.lire_fichier()
+    config = {"consignes_recherche": local.consignes}
+    assert llm.prompt.verifier(local.texte, config) == local.consignes
+    with pytest.raises(ValueError, match="nomenclature"):
+        llm.prompt.verifier(local.texte.replace("{{nomenclature}}", ""), config)
+    with pytest.raises(ValueError, match="consignes_recherche"):
+        llm.prompt.verifier(local.texte, {"consignes_recherche": {"obligatoire": "x"}})
+
+
+def test_prompt_langfuse_injoignable(monkeypatch):
+    """Sans clés, ou Langfuse en panne : arrêt avant tout appel, avec la solution de secours."""
+    with pytest.raises(SystemExit, match="LANGFUSE_PUBLIC_KEY.*--prompt-source fichier"):
+        llm.prompt.charger("langfuse")
+    for nom in tracage.VARIABLES:
+        monkeypatch.setenv(nom, "x")
+
+    class EnPanne:
+        def get_prompt(self, *_, **__):
+            raise ConnectionError("refusée")
+    monkeypatch.setattr(tracage, "_client", EnPanne())
+    with pytest.raises(SystemExit, match="injoignable.*ConnectionError.*--prompt-source fichier"):
+        llm.prompt.charger("langfuse")
+
+
+def faux_projets(monkeypatch, projets):
+    """Remplace l'appel HTTP de tracage.projet ; renvoie la liste des requêtes reçues."""
+    requetes = []
+
+    class Reponse(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def urlopen(requete, timeout):
+        requetes.append(requete)
+        return Reponse(json.dumps({"data": projets, "meta": {}}).encode())
+    monkeypatch.setattr(tracage.urllib.request, "urlopen", urlopen)
+    return requetes
+
+
+def test_langfuse_projet_sans_organisation(monkeypatch):
+    """Le serveur du SSP Cloud ne renvoie pas « organization » (que le modèle du SDK exige) : lu quand même."""
+    for nom, valeur in zip(tracage.VARIABLES, ("pk-lf-x", "sk-lf-y", "http://127.0.0.1:9/")):
+        monkeypatch.setenv(nom, valeur)
+    requetes = faux_projets(monkeypatch, [{"id": "p1", "name": "codif_shops", "metadata": {}}])
+    assert "traces Langfuse : http://127.0.0.1:9 " in tracage.demarrer()
+    assert tracage.trace_url("t1") == "http://127.0.0.1:9/project/p1/traces/t1"
+    (requete,) = requetes
+    assert requete.full_url == "http://127.0.0.1:9/api/public/projects"
+    assert requete.get_header("Authorization") == "Basic " + base64.b64encode(b"pk-lf-x:sk-lf-y").decode()
+    faux_projets(monkeypatch, [])
+    monkeypatch.setattr(tracage, "_projet", None)
+    assert tracage.demarrer().startswith("ATTENTION : Langfuse ne répond pas (LookupError")
+    assert tracage.trace_url("t1") is None and not tracage.actif()
+
+
+def test_prompt_publier(monkeypatch, capsys):
+    """publier : premier envoi, refus d'une copie identique ; le message nomme le projet des clés."""
+    for nom in tracage.VARIABLES:
+        monkeypatch.setenv(nom, "http://127.0.0.1:9")
+    faux_projets(monkeypatch, [{"id": "p1", "name": "codif_shops", "metadata": {}}])
+    local = llm.prompt.lire_fichier()
+    creees = []
+
+    class Faux:
+        class api:
+            class prompts:
+                @staticmethod
+                def get(nom, label):
+                    if not creees:
+                        raise LookupError("introuvable")
+                    return Objet(prompt=creees[-1]["prompt"], config=creees[-1]["config"], version=len(creees))
+
+        def create_prompt(self, **kwargs):
+            creees.append(kwargs)
+            return Objet(version=len(creees))
+    monkeypatch.setattr(tracage, "_client", Faux())
+    llm.prompt.publier("production", "version initiale")
+    assert creees == [{"name": "classification", "prompt": local.texte, "type": "text", "labels": ["production"],
+                       "config": {"consignes_recherche": local.consignes}, "commit_message": "version initiale"}]
+    sortie = capsys.readouterr().out
+    assert "version 1 créée, étiquette production" in sortie
+    assert "projet « codif_shops » : http://127.0.0.1:9/project/p1/prompts/classification" in sortie
+    with pytest.raises(SystemExit, match="identique à la version 1 du projet « codif_shops »"):
+        llm.prompt.publier("production", None)
+    assert len(creees) == 1
+
+
+def test_prompt_fige_dans_le_run(langfuse_memoire, banc):
+    """La version du prompt est fixée à la création du run ; la reprise recharge la même, par son numéro."""
+    _, demandes = langfuse_memoire
+    debut = banc.lancer("--no-llm", "--prompt-source", "langfuse")
+    info = read_run_info(banc.con, debut.dossier)["prompt"]
+    assert {k: info[k] for k in ("source", "nom", "version", "etiquette")} == {
+        "source": "langfuse", "nom": "classification", "version": 7, "etiquette": "production"}
+    assert info["sha256"] == llm.prompt.lire_fichier().empreinte
+    fin = banc.lancer(resume=debut.run_id)
+    assert demandes == [("classification", None, "production"), ("classification", 7, None)]
+    assert {x["llm_prompt_version"] for x in fin.lignes if x["ID"] in IDS_LLM} == {7}
+    assert "prompt Langfuse « classification » version 7" in fin.journal
+
+
+def test_prompt_local_modifie(banc, tmp_path, monkeypatch):
+    """Copie locale modifiée entre la création et la reprise d'un run : la reprise refuse."""
+    for nom in ("FICHIER_TEXTE", "FICHIER_CONFIG"):
+        copie = tmp_path / getattr(llm.prompt, nom).name
+        copie.write_text(getattr(llm.prompt, nom).read_text(encoding="utf-8"), encoding="utf-8")
+        monkeypatch.setattr(llm.prompt, nom, copie)
+    debut = banc.lancer("--no-llm")
+    assert read_run_info(banc.con, debut.dossier)["prompt"]["source"] == "fichier"
+    llm.prompt.FICHIER_TEXTE.write_text(llm.prompt.FICHIER_TEXTE.read_text(encoding="utf-8") + "\nNouvelle règle.",
+                                        encoding="utf-8")
+    with pytest.raises(pytest.fail.Exception, match="Le prompt a changé depuis la création du run"):
+        banc.lancer(resume=debut.run_id)
+    assert banc.garde.compte["couples"] == 0
+
+
+def test_traces_langfuse(langfuse_memoire, banc):
+    """Une trace par couple, dans la session du run : appels au modèle (reliés à la version du prompt)
+    et recherches, avec ce que le modèle a lu ; son lien est dans la sortie."""
+    exportateur, _ = langfuse_memoire
+    r = banc.lancer("--limit", "2", "--prompt-source", "langfuse")
+    outils.verifier_run_complet(banc, r)
+    traces = spans_par_trace(exportateur)
+    assert len(traces) == len(IDS_LLM)
+    for trace_id, spans in traces.items():
+        attributs = [dict(s.attributes) for s in spans]
+        types = [a["langfuse.observation.type"] for a in attributs]
+        assert sorted(types) == ["agent", "generation", "generation", "tool"], types
+        assert {a["session.id"] for a in attributs} == {r.run_id}
+        racine = next(a for a in attributs if a["langfuse.observation.type"] == "agent")
+        nom = json.loads(racine["langfuse.observation.input"])["libelle"]
+        assert json.loads(racine["langfuse.observation.output"])["code"] == CODES_FAUX_LLM[nom]
+        generations = [a for a in attributs if a["langfuse.observation.type"] == "generation"]
+        assert {a["langfuse.observation.prompt.version"] for a in generations} == {7}
+        outil = next(a for a in attributs if a["langfuse.observation.type"] == "tool")
+        assert json.loads(outil["langfuse.observation.input"])["query"] == nom
+        lu = json.loads(outil["langfuse.observation.output"])["texte_pour_le_modele"]
+        seconde = max(generations, key=lambda a: len(a["langfuse.observation.input"]))
+        assert {"role": "tool", "tool_call_id": "1", "content": lu} in json.loads(seconde["langfuse.observation.input"])["messages"]
+        ligne = next(x for x in r.lignes if x["MAG_DEP"] == nom)
+        assert ligne["llm_trace_url"] == f"http://127.0.0.1:9/project/projet-test/traces/{trace_id:032x}"
+        assert ligne["llm_prompt_version"] == 7
+    assert all(x["llm_trace_url"] is None for x in r.lignes if x["ID"] not in IDS_LLM)
+
+
+def test_traces_recherche_refusee(langfuse_memoire, banc, insatiable):
+    """Les recherches demandées au-delà du maximum apparaissent dans la trace, en avertissement."""
+    exportateur, _ = langfuse_memoire
+    banc.lancer("--limit", "1", "--max-searches", "3", "--prompt-source", "langfuse")
+    outils_ = [dict(s.attributes) for s in exportateur.get_finished_spans()
+               if s.attributes.get("langfuse.observation.type") == "tool"]
+    assert len(outils_) == 4  # 2 tours de 2 demandes : 3 recherches faites, 1 refusée
+    assert [a.get("langfuse.observation.level") for a in outils_].count("WARNING") == 1
 
 
 # --------------------------------------------------------------------------------------

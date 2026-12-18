@@ -187,7 +187,7 @@ l1, t1 = llm_step("L1", "Couples à classer", LVIOLET,
 l2, t2 = llm_step("L2", "Déjà dans le\ncache du run ?", LVIOLET,
                   "Seulement à la reprise d'un run interrompu (--resume) : les couples déjà classés par ce run sont relus dans son cache, sans nouvel appel au modèle.", nxt(l1, t1))
 l5, t5 = llm_step("L5", "Prompt", LVIOLET,
-                  "Le prompt donne au modèle la nomenclature et ses exemples annotés, le libellé et la commune. Il demande un code, une justification et une confiance (haute, moyenne, basse) ; 99 si l'enseigne n'est que probable.", nxt(l2, t2))
+                  "Le prompt, versionné dans Langfuse (version fixée à la création du run), donne au modèle la nomenclature et ses exemples annotés, le libellé et la commune. Il demande un code, une justification et une confiance (haute, moyenne, basse) ; 99 si l'enseigne n'est que probable. Chaque couple laisse une trace dans Langfuse : messages, recherches, réponse.", nxt(l2, t2))
 l6 = box("L6", "Modèle llm.lab", X_LLM, nxt(l5, t5), VIOLET, w=230)
 l7 = box("L7", "Recherche web", X_LLM + W_LLM - 220, l6["y"], BLUE, w=220)
 t6 = ann("aL6", "Par défaut, une première recherche web (SearXNG ou Serper) est imposée au modèle ; avec --no-force-search, il décide seul s'il cherche. Il choisit combien de résultats lire (5 par défaut, jusqu'à 10 si les premiers ne suffisent pas). Si ce qu'il a lu ne permet pas de conclure, il peut chercher à nouveau, avec une autre requête ou plus de résultats : 3 recherches au plus par défaut (--max-searches, --max-results).",
@@ -224,7 +224,7 @@ move(i2, y=max(i2["y"], rx_bottom + 60))
 ai2 = ann("aI2", "nmcl_magasins_exemples.csv (S3) : les 76 codes, la plupart avec des exemples annotés. Lue à chaque run : elle est donnée au modèle dans le prompt, puis sert à vérifier sa réponse.",
           X_IN, bottom(i2) + G, 54)
 i3 = box("I3", ".env", X_IN, bottom(ai2) + STEP, GRAY, w=BW_IN)
-ai3 = ann("aI3", "Les réglages : clé d'API llm.lab, nom du modèle, moteur de recherche web utilisé.",
+ai3 = ann("aI3", "Les réglages : clé d'API llm.lab, nom du modèle, moteur de recherche web utilisé, clés Langfuse.",
           X_IN, bottom(i3) + G, 54)
 arrow("I1K1", "I1", "r", "K1", "l")
 arrow("K1R1", "K1", "r", "R1", "l", label="non")
@@ -243,7 +243,7 @@ ao1 = ann("aO1", "Chaque réponse réussie est ajoutée à un fichier local dès
           X_OUT, bottom(o1) + G, 46)
 o2 = box("O2", "Fichier codé\n(_coded.parquet)", X_OUT + (W_OUT - 240) / 2, 0, GREEN)
 move(o2, y=max(cy(l8) - o2["height"] / 2, bottom(ao1) + STEP))
-ao2 = ann("aO2", "Écrit à la fin du run (et réécrit à chaque reprise) : il contient tout ce qui a été codé, avec le détail des recherches (trace_json). Il est écrit dans le dossier du run (runs/<identifiant>/ sur le S3 par défaut), à côté de run.json (entrée et options du run). Juste avant l'écriture, un contrôle de cohérence regroupe les libellés équivalents (SAS, pluriel, article : « LES VERGERS DE VENDEE » = « VERGER DE VENDEE ») et signale ceux qui ont des codes différents (colonne coherence_codes). Voir l'exemple en bas.",
+ao2 = ann("aO2", "Écrit à la fin du run (et réécrit à chaque reprise) : il contient tout ce qui a été codé, avec le détail des recherches (trace_json), la version du prompt et le lien vers la trace Langfuse de chaque couple. Il est écrit dans le dossier du run (runs/<identifiant>/ sur le S3 par défaut), à côté de run.json (entrée et options du run). Juste avant l'écriture, un contrôle de cohérence regroupe les libellés équivalents (SAS, pluriel, article : « LES VERGERS DE VENDEE » = « VERGER DE VENDEE ») et signale ceux qui ont des codes différents (colonne coherence_codes). Voir l'exemple en bas.",
           X_OUT, bottom(o2) + G, 46)
 gx = X_LLM + W_LLM + 60   # couloir LLM -> sorties
 arrow("L8O2", "L8", "r", "O2", "l", via=[(gx + 30, cy(l8)), (gx + 30, cy(o2))] if abs(cy(l8) - cy(o2)) > 2 else None)

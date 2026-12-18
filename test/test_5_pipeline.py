@@ -10,9 +10,9 @@ from outils import CODE_ATTENDU, COMMUNE_TEST, ENSEIGNE_TEST
 pytestmark = pytest.mark.reel
 
 
-@pytest.mark.prerequis("04", "11", "12", "13")
-def test_14_enseigne_connue(nomenclature, exemples, garde):
-    r = classify_with_llm(ENSEIGNE_TEST, COMMUNE_TEST, nomenclature, "serper", exemples=exemples, force_search=True)
+@pytest.mark.prerequis("04", "11", "12", "13", "L2")
+def test_14_enseigne_connue(nomenclature, exemples, prompt, garde):
+    r = classify_with_llm(ENSEIGNE_TEST, COMMUNE_TEST, nomenclature, "serper", exemples=exemples, force_search=True, prompt=prompt)
     assert not r["error"], f"{r['error']}\nréponse brute : {r['raw_answer']}"
     outils.verifier_recherches(r["searches"])
     assert r["code"] in nomenclature
@@ -20,6 +20,7 @@ def test_14_enseigne_connue(nomenclature, exemples, garde):
     assert str(r["justification"]).strip(), "justification vide"
     vides = [c for c in ("tokens", "prompt_tokens", "completion_tokens", "duration_s", "inference_s", "search_s") if not r[c] > 0]
     assert not vides, f"mesures vides : {vides}"
+    assert r["prompt_version"] == prompt.version
     garde.resultat_14 = f"{ENSEIGNE_TEST} ({COMMUNE_TEST}) codé {r['code']} « {nomenclature[r['code']]} », confiance {r['confidence']}" + (
         ", comme attendu." if r["code"] == CODE_ATTENDU else f", au lieu de {CODE_ATTENDU} (voir l'alerte).")
     if r["code"] != CODE_ATTENDU:

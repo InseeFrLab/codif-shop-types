@@ -9,8 +9,11 @@
 #
 # Installer ou mettre à jour : kubectl apply -f argo/codif-shop-types.yaml
 # Lancer un run : remplir argo/parametres.yaml, puis kubectl create -f argo/parametres.yaml
-# Secret : secret-codif-shops (LLM_LAB_API_KEY, LLM_LAB_BASE_URL, SERPER_API_KEY, AWS_ENDPOINT_URL, et
-#          AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY d'un compte de service S3). Rien d'autre n'y est lu.
+# Secret : secret-codif-shops (LLM_LAB_API_KEY, LLM_LAB_BASE_URL, SERPER_API_KEY, AWS_ENDPOINT_URL,
+#          AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY d'un compte de service S3, et LANGFUSE_PUBLIC_KEY,
+#          LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL pour le prompt et les traces). Rien d'autre n'y est lu.
+# Prompt : la version de Langfuse étiquetée prompt-label est lue à l'étape cache-regex, qui crée le run et
+#          note son numéro dans run.json ; l'étape llm reprend le run avec cette même version.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -53,6 +56,16 @@ spec:
       - name: workers
         description: Appels au LLM en parallèle (llm.lab est partagé)
         value: "4"
+      - name: prompt-source
+        description: "langfuse : prompt versionné dans Langfuse. fichier : copie locale llm/prompts/classification.txt de la branche"
+        value: langfuse
+        enum: [langfuse, fichier]
+      - name: prompt-label
+        description: Étiquette de la version Langfuse du prompt
+        value: production
+      - name: prompt-version
+        description: "Numéro de version Langfuse du prompt (prend le pas sur l'étiquette). Vide = l'étiquette"
+        value: ""
       - name: tests
         description: "reel : tous les tests, environ 5 magasins envoyés au LLM et 6 à 16 recherches Serper. reseau : tests gratuits seulement"
         value: reel
@@ -102,9 +115,11 @@ spec:
             git -c http.version=HTTP/1.1 clone --quiet --branch "$GIT_BRANCH" "$GIT_REPO" repo
             cd repo
             git rev-parse HEAD | tee /tmp/commit
-            # Gratuit, avant les tests payants : un fichier, une colonne ou un run du cache introuvable, ou un
-            # nombre de recherches invalide, arrête tout ici
-            uv run --locked run.py "$INPUT_FILE" --dry-run --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" ${CACHE:+--cache $CACHE}
+            # Gratuit, avant les tests payants : un fichier, une colonne ou un run du cache introuvable, un
+            # nombre de recherches invalide, ou un prompt absent de Langfuse, arrête tout ici
+            set -- "$INPUT_FILE" --dry-run --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" --prompt-source "$PROMPT_SOURCE"
+            if [ "$PROMPT_SOURCE" = langfuse ]; then set -- "$@" --prompt-label "$PROMPT_LABEL" ${PROMPT_VERSION:+--prompt-version "$PROMPT_VERSION"}; fi
+            uv run --locked run.py "$@" ${CACHE:+--cache $CACHE}
             exec uv run --locked pytest "--$TESTS"
         resources: &resources
           requests: {cpu: 100m, memory: 1Gi}
@@ -123,6 +138,9 @@ spec:
           - {name: MAX_SEARCHES, value: "{{workflow.parameters.max-searches}}"}
           - {name: MAX_RESULTS, value: "{{workflow.parameters.max-results}}"}
           - {name: WORKERS, value: "{{workflow.parameters.workers}}"}
+          - {name: PROMPT_SOURCE, value: "{{workflow.parameters.prompt-source}}"}
+          - {name: PROMPT_LABEL, value: "{{workflow.parameters.prompt-label}}"}
+          - {name: PROMPT_VERSION, value: "{{workflow.parameters.prompt-version}}"}
           - {name: LLM_LAB_MODEL, value: "{{workflow.parameters.model}}"}
           - {name: SEARCH_PROVIDER, value: serper}  # pas de SearXNG dans les pods
           - {name: UV_LINK_MODE, value: copy}
@@ -140,6 +158,13 @@ spec:
             valueFrom: {secretKeyRef: {name: secret-codif-shops, key: AWS_ACCESS_KEY_ID}}
           - name: AWS_SECRET_ACCESS_KEY
             valueFrom: {secretKeyRef: {name: secret-codif-shops, key: AWS_SECRET_ACCESS_KEY}}
+          # optional : absentes du secret, c'est run.py qui explique quoi faire (ou prompt-source fichier)
+          - name: LANGFUSE_PUBLIC_KEY
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: LANGFUSE_PUBLIC_KEY, optional: true}}
+          - name: LANGFUSE_SECRET_KEY
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: LANGFUSE_SECRET_KEY, optional: true}}
+          - name: LANGFUSE_BASE_URL
+            valueFrom: {secretKeyRef: {name: secret-codif-shops, key: LANGFUSE_BASE_URL, optional: true}}
 
     - name: cache-regex
       inputs:
@@ -168,7 +193,8 @@ spec:
             git -c http.version=HTTP/1.1 clone --quiet --branch "$GIT_BRANCH" "$GIT_REPO" repo
             cd repo
             git checkout --quiet {{inputs.parameters.commit}}
-            set -- "$INPUT_FILE" --no-llm --search-provider serper --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" --summary-dir /tmp/bilan
+            set -- "$INPUT_FILE" --no-llm --search-provider serper --col-label "$COL_LABEL" --col-city "$COL_CITY" --max-searches "$MAX_SEARCHES" --max-results "$MAX_RESULTS" --summary-dir /tmp/bilan --prompt-source "$PROMPT_SOURCE"
+            if [ "$PROMPT_SOURCE" = langfuse ]; then set -- "$@" --prompt-label "$PROMPT_LABEL" ${PROMPT_VERSION:+--prompt-version "$PROMPT_VERSION"}; fi
             if [ -n "$CACHE" ]; then
               set -- "$@" --cache $CACHE --cache-methods $CACHE_METHODS
               if [ "$CACHE_WEBSEARCH" = true ]; then set -- "$@" --cache-websearch; fi

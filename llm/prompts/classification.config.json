@@ -1,0 +1,6 @@
+{
+  "consignes_recherche": {
+    "obligatoire": "- Fais toujours au moins une recherche avant de répondre, même si tu crois connaître l'enseigne ou si l'activité te semble évidente (nombre maximal de recherches : {{max_recherches}}).",
+    "libre": "- Si tu ne connais pas l'enseigne avec certitude, ou si le nom est ambigu, utilise l'outil web_search (nombre maximal de recherches : {{max_recherches}}).\n- Si l'activité est évidente à partir du nom, ne fais pas de recherche."
+  }
+}

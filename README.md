@@ -11,6 +11,9 @@ nomenclature des types de magasins de la BdF. Un run (`run.py`) enchaîne :
    modèle fait au moins une recherche (par défaut), en choisit le nombre de résultats (5 par défaut,
    10 au plus) et peut chercher à nouveau, 3 fois au plus par défaut.
 
+Le prompt du LLM est versionné dans **Langfuse**, qui garde aussi la trace de chaque magasin envoyé au
+LLM : ce que le modèle a lu, ce qu'il a cherché sur le web, et ce qu'il a répondu (voir plus bas).
+
 En production, le pipeline Argo enchaîne tests, cache et regex, puis LLM (voir plus bas).
 
 📖 Données, fonctionnement du pipeline, hypothèses et points techniques : la
@@ -22,7 +25,7 @@ En production, le pipeline Argo enchaîne tests, cache et regex, puis LLM (voir 
 
 ```bash
 uv sync                    # dépendances (Python 3.10+)
-cp .env.example .env       # puis remplir les clés llm.lab et Serper (Serper : obligatoire pour les tests et pour Argo)
+cp .env.example .env       # puis remplir les clés llm.lab, Langfuse et Serper (Serper : obligatoire pour les tests et pour Argo)
 ./common/setup_searxng.sh  # seulement avec SEARCH_PROVIDER=searxng (installe et lance SearXNG sur :8888)
 ```
 
@@ -34,6 +37,7 @@ cp .env.example .env       # puis remplir les clés llm.lab et Serper (Serper : 
 | `SEARCH_PROVIDER` | `searxng` (défaut) ou `serper` |
 | `SEARXNG_URL` | Défaut `http://127.0.0.1:8888` |
 | `SERPER_API_KEY`, `SERPER_GL`, `SERPER_HL` | Clé Serper ; pays et langue des résultats (défaut `fr`) |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Clés du projet Langfuse et adresse du service (`https://langfuse.lab.sspcloud.fr`) : prompt et traces |
 | `AWS_ENDPOINT_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Adresse du S3 (`https://minio.lab.sspcloud.fr`) et compte de service, pour Argo. Dans un service du SSP Cloud, les variables `AWS_*` du service sont prioritaires |
 
 Les données sont lues sur le S3 (`s3://projet-budget-famille/data/shop-types-classification/`) avec
@@ -43,7 +47,7 @@ les variables `AWS_*` du SSP Cloud. Toute exécution, même `--dry-run`, lit la 
 ## Tester avant un run
 
 ```bash
-uv run pytest --reel     # avant chaque run : identifiants, S3, llm.lab, Serper, puis un petit run complet (PAYANT)
+uv run pytest --reel     # avant chaque run : identifiants, S3, Langfuse, llm.lab, Serper, puis un petit run complet (PAYANT)
 uv run pytest --reseau   # les mêmes accès, sans appel payant (une clé Serper refusée n'y donne qu'une alerte)
 uv run pytest            # hors réseau : configuration, et pipeline avec un faux LLM
 ```
@@ -99,6 +103,8 @@ uv run run.py $S3/<fichier>.parquet --cache <identifiant> <identifiant>   # repr
 | `--max-searches N` | Nombre maximal de recherches web par enseigne (défaut : 3) |
 | `--max-results N` | Nombre maximal de résultats que le modèle peut demander pour une recherche (défaut : 10, le maximum que renvoie Serper ; il en reçoit 5 s'il ne précise rien) |
 | `--no-websearch` | Le modèle répond sans outil de recherche (aucun crédit Serper consommé) |
+| `--prompt-source` | `langfuse` (**défaut**) : prompt versionné dans Langfuse ; `fichier` : copie locale `llm/prompts/classification.txt` |
+| `--prompt-label`, `--prompt-version N` | Version Langfuse du prompt : par son étiquette (défaut : `production`) ou par son numéro |
 | `--cache X [X …]` | Sorties de runs précédents, données par l'identifiant du run (cherché dans `--runs-dir`) ou par le chemin du fichier `*_coded.parquet` (S3 ou local, jokers permis entre guillemets) : leurs prédictions sont reprises avant la regex et le LLM (voir plus bas) |
 | `--cache-methods regex llm` | Méthodes des lignes reprises du cache (défaut : `llm` seulement) |
 | `--cache-websearch` | Ne reprend du cache que les réponses du LLM qui ont fait une recherche web |
@@ -111,7 +117,9 @@ Avec `--resume`, seules les options `--workers`, `--limit`, `--dry-run`, `--no-l
 La colonne `trace_json` donne, pour chaque recherche, la requête et les résultats lus par le modèle
 (titre, adresse, extrait). Pour relire les résultats, utiliser l'application d'annotation (section
 suivante) : son filtre « À relire en priorité » regroupe notamment `llm_confidence = basse`, `code = 99`
-posé par le LLM et `coherence_codes` non vide. Les colonnes de sortie sont
+posé par le LLM et `coherence_codes` non vide. Pour voir tout ce qui a mené à une réponse du LLM
+(messages, recherches, résultats lus), la colonne `llm_trace_url` ouvre sa trace dans Langfuse (voir
+plus bas). Les colonnes de sortie sont
 décrites dans la [méthodologie](https://inseefrlab.github.io/codif-shop-types/#sec-pipeline).
 
 ### Reprendre un run interrompu
@@ -151,21 +159,56 @@ d'abord être repris.
 
 Règles complètes : [méthodologie, « Réutiliser les sorties de runs précédents »](https://inseefrlab.github.io/codif-shop-types/#sec-cache-sorties).
 
+## Langfuse : prompt versionné et traces
+
+[Langfuse](https://langfuse.lab.sspcloud.fr) (projet des clés `LANGFUSE_*`) sert à deux choses.
+
+- **Versionner le prompt.** Le prompt `classification` se modifie dans Langfuse (*Prompts* →
+  `classification` → *New version*), qui numérote chaque version. Un run utilise la version qui porte
+  l'étiquette `production` et note son numéro dans `run.json` (une reprise utilise la même) et dans la
+  colonne `llm_prompt_version`. Le texte contient les variables `{{nomenclature}}`, `{{libelle}}`,
+  `{{ville}}`… ; sa *config* contient les consignes de recherche. Pour essayer une version sans
+  toucher aux runs de production, lui donner une autre étiquette (par exemple `essai`) et lancer le run
+  avec `--prompt-label essai` ; une fois la version adoptée, lui donner l'étiquette `production`.
+- **Relire chaque décision.** Chaque couple (libellé, commune) envoyé au LLM est une trace : le prompt
+  complet, chaque appel au modèle (demande de recherche, tokens, durée), chaque recherche (requête,
+  nombre de résultats, texte exact renvoyé au modèle) et la réponse. Les traces d'un run forment une
+  session nommée par l'identifiant du run : menu *Tracing → Sessions*, ou filtre *Session ID* de la
+  page *Traces*. La colonne `llm_trace_url` de la sortie mène à la trace de la ligne. Les lignes codées
+  par regex ou reprises avec `--cache` n'ont pas de trace ; `llm.classify` affiche le lien de la sienne.
+
+La copie locale du prompt (`llm/prompts/classification.txt` et `classification.config.json`) est
+versionnée par git : elle sert de secours (`--prompt-source fichier`) et aux tests hors réseau.
+
+```bash
+uv run -m llm.prompt tirer                # version production de Langfuse -> copie locale (puis git diff, commit)
+uv run -m llm.prompt tirer --version 3    # une version précise
+uv run -m llm.prompt publier -m "…"       # copie locale -> nouvelle version, étiquetée production (premier envoi) ; affiche le projet et le lien
+```
+
+Après une modification faite dans Langfuse, `tirer` puis commiter la copie locale, pour que git garde
+l'historique.
+
+Les traces des tests `--reel` sont dans l'environnement `tests` de Langfuse, les autres dans
+l'environnement par défaut (sélecteur en haut des pages de l'interface). En local,
+`LANGFUSE_TRACING_ENABLED=false` coupe les traces et `LANGFUSE_SAMPLE_RATE=0.2` n'en garde qu'une sur
+cinq ; le pipeline Argo ne lit pas ces deux variables et trace tous les couples.
+
 ## Lancer un run avec Argo
 
 [argo/codif-shop-types.yaml](argo/codif-shop-types.yaml) enchaîne trois étapes dans Argo Workflows :
 
 | Étape | Rôle |
 |---|---|
-| `tests` | Vérifie que l'entrée, ses colonnes et les runs du cache existent, puis lance `pytest --reel` : en cas d'échec, rien d'autre n'est lancé |
-| `cache-regex` | Crée le run, reprend les réponses de runs précédents (si demandé), puis applique les regex. Gratuit |
+| `tests` | Vérifie que l'entrée, ses colonnes, les runs du cache et le prompt demandé existent, puis lance `pytest --reel` : en cas d'échec, rien d'autre n'est lancé |
+| `cache-regex` | Crée le run, où il fixe la version du prompt, reprend les réponses de runs précédents (si demandé), puis applique les regex. Gratuit |
 | `llm` | Envoie au LLM, avec recherche web, les lignes restantes de ce run. Sautée s'il n'en reste aucune |
 
 **Installation**, une fois (le code doit être poussé sur GitHub : chaque étape clone le dépôt) :
 
 ```bash
-# Clés llm.lab et Serper, compte de service S3 : lus dans le .env, où ils doivent tous être remplis, sans
-# guillemets.
+# Clés llm.lab, Langfuse et Serper, compte de service S3 : lus dans le .env, où ils doivent tous être
+# remplis, sans guillemets.
 kubectl create secret generic secret-codif-shops --from-env-file=.env
 kubectl apply -f argo/codif-shop-types.yaml     # à refaire quand ce fichier change
 ```
@@ -204,6 +247,9 @@ Les deux commandes envoient un fichier au cluster, mais ne font pas la même cho
 On peut aussi lancer un run sans `parametres.yaml`, depuis l'interface Argo : *Workflow Templates* → `codif-shop-types` → *Submit*, et remplir les champs.
 
 - Le modèle vient du paramètre `model`, pas du `.env`, et le code de la branche `git-branch`.
+- Le prompt vient de Langfuse (`prompt-label`, ou `prompt-version`) : pour le changer, il suffit de
+  déplacer l'étiquette `production` dans Langfuse, sans pousser de code. `prompt-source: fichier` prend
+  la copie locale de la branche.
 - `tests: reseau` remplace les tests payants par les tests gratuits, qui ne détectent pas une clé Serper
   refusée (simple alerte) : les magasins seraient alors codés sans résultat web.
 - La sortie va dans `$S3/runs/<identifiant>/`, comme pour un run lancé à la main. L'identifiant (`run_id`)
@@ -258,8 +304,9 @@ Les raccourcis clavier et les conventions de verdict sont dans l'aide de l'appli
 ## Autres commandes
 
 ```bash
-# Une seule enseigne, LLM seulement (pas de regex) ; affiche le JSON et la trace des recherches
-uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--no-force-search] [--max-searches 3] [--max-results 10] [--nomenclature …]
+# Une seule enseigne, LLM seulement (pas de regex) ; affiche le JSON, la trace des recherches et le lien de la trace Langfuse
+uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--no-force-search] [--max-searches 3] [--max-results 10] [--nomenclature …] \
+    [--prompt-source fichier | --prompt-label essai | --prompt-version 3]
 
 # Contrôle des règles regex, à relancer après toute modification de rules/rules.py :
 # doit afficher 0 FAUX sur la liste annotée ; écrit codes / ambigus / non_codes dans --sortie

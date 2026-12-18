@@ -40,6 +40,9 @@ COLONNES AJOUTÉES
     llm_inference_s          l'attente du modèle (file d'attente de llm.lab comprise) et
     llm_search_s             l'attente des recherches web
     llm_confidence           haute | moyenne | basse : confiance déclarée par le modèle (basse = à relire)
+    llm_prompt_version       version Langfuse du prompt utilisé (vide avec --prompt-source fichier)
+    llm_trace_url            lien vers la trace Langfuse du couple : contexte complet de la décision
+                             (vide si Langfuse n'est pas configuré)
     error                    message d'erreur si le LLM a échoué
     coherence_codes          codes divergents du groupe de libellés équivalents (ex. 129,323), vide si
                              cohérent (voir common/coherence.py) : lignes à relire
@@ -59,8 +62,11 @@ UTILISATION
     En deux temps (pipeline Argo, argo/codif-shop-types.yaml) : --no-llm crée le run avec le cache et les
     regex seulement, puis --resume n'envoie au LLM que les lignes restées en attente.
 
-PRÉREQUIS pour les appels LLM : .env rempli (LLM_LAB_*), et fournisseur de recherche disponible
-    (SearXNG lancé via ./common/setup_searxng.sh, ou SERPER_API_KEY renseignée).
+PROMPT : par défaut, la version de Langfuse qui porte l'étiquette production (llm/prompt.py) ; son numéro
+    est noté dans run.json et une reprise utilise la même. --prompt-source fichier : copie locale.
+
+PRÉREQUIS pour les appels LLM : .env rempli (LLM_LAB_*, et LANGFUSE_* pour le prompt et les traces), et
+    fournisseur de recherche disponible (SearXNG lancé via ./common/setup_searxng.sh, ou SERPER_API_KEY renseignée).
 """
 
 import argparse
@@ -85,7 +91,9 @@ from common.run_cache import (RunCache, delete_cache, has_cache, is_s3, load_cac
                               write_metrics, write_run_info)
 from common.s3 import S3_DIR, connect
 from common.search_providers import PROVIDERS, check_provider, resolve_provider
+from llm import tracage
 from llm.classification import DEFAULT_NOMENCLATURE, classify_with_llm, load_examples, load_nomenclature
+from llm.prompt import ETIQUETTE, SOURCES, Prompt, charger
 from llm.websearch import MAX_RESULTS, MAX_SEARCHES, positive_int
 
 ADDED_COLUMNS = [
@@ -94,16 +102,19 @@ ADDED_COLUMNS = [
     "llm_model", "llm_search_provider", "llm_websearch", "llm_search_count", "llm_queries",
     "llm_justification", "llm_confidence", "llm_tokens",
     "llm_calls", "llm_prompt_tokens", "llm_completion_tokens", "llm_duration_s", "llm_inference_s", "llm_search_s",
+    "llm_prompt_version", "llm_trace_url",
     "error", "coherence_codes", "trace_json",
 ]
 # Colonnes ajoutées typées (les autres sont du texte) ; vides -> null
-INT_COLUMNS = ("llm_search_count", "llm_tokens", "llm_calls", "llm_prompt_tokens", "llm_completion_tokens")
+INT_COLUMNS = ("llm_search_count", "llm_tokens", "llm_calls", "llm_prompt_tokens", "llm_completion_tokens",
+               "llm_prompt_version")
 FLOAT_COLUMNS = ("llm_duration_s", "llm_inference_s", "llm_search_s")
 # Options fixées à la création du run (enregistrées dans run.json, interdites avec --resume).
 RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DEFAULT_NOMENCLATURE,
                "tiers": ["A", "B"], "search_provider": None, "force_search": True, "no_websearch": False,
                "max_searches": MAX_SEARCHES, "max_results": MAX_RESULTS,
-               "cache": None, "cache_methods": ["llm"], "cache_websearch": False}
+               "cache": None, "cache_methods": ["llm"], "cache_websearch": False,
+               "prompt_source": "langfuse", "prompt_label": ETIQUETTE, "prompt_version": None}
 
 EXIT_INCOMPLETE = 3  # code retour de --fail-if-incomplete (1 : erreur, 2 : mauvaise option, par argparse)
 
@@ -181,7 +192,8 @@ def duration(seconds: float) -> str:
 
 
 def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True,
-                 max_searches=MAX_SEARCHES, max_results=MAX_RESULTS) -> dict[tuple[str, str], dict]:
+                 max_searches=MAX_SEARCHES, max_results=MAX_RESULTS, prompt: Prompt | None = None,
+                 run_id: str | None = None) -> dict[tuple[str, str], dict]:
     """Classe les couples (libellé, commune) avec le LLM. Renvoie {clé: résultat} (échecs inclus).
 
     Chaque succès est confié à run_cache (JSONL local, et checkpoint Parquet tous les 100).
@@ -195,7 +207,7 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
     executor = ThreadPoolExecutor(max_workers=workers)
     futures = {executor.submit(classify_with_llm, label, city, nomenclature, provider, websearch=websearch,
                                exemples=exemples, force_search=force_search, max_searches=max_searches,
-                               max_results=max_results): (label, city) for label, city in keys}
+                               max_results=max_results, prompt=prompt, run_id=run_id): (label, city) for label, city in keys}
     pending = set(futures)
     try:
         while pending:
@@ -224,6 +236,7 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
         log("\nInterruption : les résultats déjà obtenus sont conservés (reprise possible).")
     finally:  # sur toute erreur, aucun appel encore en file ne part en arrière-plan
         executor.shutdown(wait=False, cancel_futures=True)
+        tracage.vider()  # traces en attente envoyées à Langfuse
     log(f"  passe LLM terminée : {len(results)} résultats, {n_errors} erreur(s), {duration(time.monotonic() - t0)}")
     return results
 
@@ -262,6 +275,8 @@ def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, s
                           ("llm_completion_tokens", "completion_tokens"), ("llm_duration_s", "duration_s"),
                           ("llm_inference_s", "inference_s"), ("llm_search_s", "search_s")):
         values[column] = llm.get(field)  # None (case vide) pour les entrées du cache plus anciennes que ces champs
+    values["llm_prompt_version"] = llm.get("prompt_version")
+    values["llm_trace_url"] = llm.get("trace_url")
     values["trace_json"] = json.dumps(llm["searches"], ensure_ascii=False)
     if llm["error"]:
         values["method"] = "error"
@@ -365,6 +380,10 @@ def main() -> int:
                     help="méthodes des lignes reprises du cache (défaut : llm ; regex llm pour tout reprendre)")
     ap.add_argument("--cache-websearch", action="store_true", default=None,
                     help="ne reprend du cache que les réponses du LLM qui ont fait au moins une recherche web")
+    ap.add_argument("--prompt-source", choices=SOURCES,
+                    help="langfuse (défaut) : prompt versionné dans Langfuse ; fichier : copie locale llm/prompts/classification.txt")
+    ap.add_argument("--prompt-label", metavar="ETIQUETTE", help=f"étiquette de la version Langfuse du prompt (défaut {ETIQUETTE})")
+    ap.add_argument("--prompt-version", type=positive_int, metavar="N", help="numéro de version Langfuse du prompt (prend le pas sur --prompt-label)")
     # Options d'exécution (permises aussi avec --resume)
     ap.add_argument("--no-llm", action="store_true", help="regex seulement : les lignes non codées restent en 'pending'")
     ap.add_argument("--dry-run", action="store_true", help="affiche les comptes et le nombre d'appels LLM prévus, sans rien appeler ni écrire")
@@ -423,6 +442,17 @@ def main() -> int:
                   # jokers développés ici : une reprise relit exactement les mêmes fichiers
                   "cache": output_cache.resolve_files(con, opts["cache"], args.runs_dir) if opts["cache"] else None,
                   "cache_methods": list(opts["cache_methods"]), "cache_websearch": bool(opts["cache_websearch"])}
+        if opts["prompt_source"] == "fichier" and (args.prompt_label or args.prompt_version):
+            ap.error("--prompt-label et --prompt-version désignent une version Langfuse : sans objet avec --prompt-source fichier")
+
+    # Prompt : chargé une fois, avant tout appel (même en --dry-run ou --no-llm : la version est fixée à la création du run)
+    if args.resume:
+        prompt = prompt_du_run(info.get("prompt"))
+        params["prompt"] = info.get("prompt")
+    else:
+        prompt = charger(opts["prompt_source"], opts["prompt_label"], opts["prompt_version"])
+        params["prompt"] = prompt.info()
+    log(f"  {prompt.decrire()}")
 
     nomenclature = load_nomenclature(params["nomenclature"])  # chargée une fois, injectée dans chaque prompt
     exemples = load_examples(params["nomenclature"])  # {} si la nomenclature n'a pas de colonne exemples
@@ -509,10 +539,12 @@ def main() -> int:
                 search = f"{mode}, fournisseur : {provider}, {params['max_searches']} recherche(s) au plus par enseigne"
             log(f"  appels LLM : {len(to_call)} ({search}, {args.workers} en parallèle) ; "
                 f"un suivi s'affiche au moins toutes les 30 s")
+            log(f"  {tracage.demarrer()}")
             started_at, t_pass = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic()
             new_results = run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
                                        websearch=websearch, exemples=exemples, force_search=force_search,
-                                       max_searches=params["max_searches"], max_results=params["max_results"])
+                                       max_searches=params["max_searches"], max_results=params["max_results"],
+                                       prompt=prompt, run_id=run_id)
             wall_s = time.monotonic() - t_pass
             llm_results.update(new_results)
     finally:
@@ -585,6 +617,22 @@ def main() -> int:
     else:
         log("\nRun complet.")
     return 0
+
+
+def prompt_du_run(stored: dict | None) -> Prompt:
+    """Reprise : le prompt noté dans run.json à la création du run. Langfuse : la même version ; copie
+    locale : elle ne doit pas avoir changé. Un run créé avant le versionnage reprend la copie locale."""
+    if not stored:
+        log("  run créé avant le versionnage du prompt : copie locale utilisée")
+        return charger("fichier")
+    if stored["source"] == "langfuse":
+        prompt = charger("langfuse", stored.get("etiquette"), stored["version"])
+    else:
+        prompt = charger("fichier")
+    if stored.get("sha256") and prompt.empreinte != stored["sha256"]:
+        raise SystemExit(f"Le prompt a changé depuis la création du run ({prompt.decrire()}) : une reprise doit utiliser "
+                         "le même. Remettre la copie locale (git) ou lancer un nouveau run.")
+    return prompt
 
 
 def stop_like_ctrl_c(signum, frame) -> None:
