@@ -117,7 +117,9 @@ Avec `--resume`, seules les options `--workers`, `--limit`, `--dry-run`, `--no-l
 La colonne `trace_json` donne, pour chaque recherche, la requête et les résultats lus par le modèle
 (titre, adresse, extrait). Pour relire les résultats, utiliser l'application d'annotation (section
 suivante) : son filtre « À relire en priorité » regroupe notamment `llm_confidence = basse`, `code = 99`
-posé par le LLM et `coherence_codes` non vide. Les colonnes de sortie sont
+posé par le LLM et `coherence_codes` non vide. Pour voir tout ce qui a mené à une réponse du LLM
+(messages, recherches, résultats lus), la colonne `llm_trace_url` ouvre sa trace dans Langfuse (voir
+plus bas). Les colonnes de sortie sont
 décrites dans la [méthodologie](https://inseefrlab.github.io/codif-shop-types/#sec-pipeline).
 
 ### Reprendre un run interrompu
@@ -165,12 +167,15 @@ Règles complètes : [méthodologie, « Réutiliser les sorties de runs précéd
   `classification` → *New version*), qui numérote chaque version. Un run utilise la version qui porte
   l'étiquette `production` et note son numéro dans `run.json` (une reprise utilise la même) et dans la
   colonne `llm_prompt_version`. Le texte contient les variables `{{nomenclature}}`, `{{libelle}}`,
-  `{{ville}}`… ; sa *config* contient les consignes de recherche.
+  `{{ville}}`… ; sa *config* contient les consignes de recherche. Pour essayer une version sans
+  toucher aux runs de production, lui donner une autre étiquette (par exemple `essai`) et lancer le run
+  avec `--prompt-label essai` ; une fois la version adoptée, lui donner l'étiquette `production`.
 - **Relire chaque décision.** Chaque couple (libellé, commune) envoyé au LLM est une trace : le prompt
   complet, chaque appel au modèle (demande de recherche, tokens, durée), chaque recherche (requête,
   nombre de résultats, texte exact renvoyé au modèle) et la réponse. Les traces d'un run forment une
-  session nommée par l'identifiant du run (*Sessions*). La colonne `llm_trace_url` de la sortie mène à
-  la trace de la ligne.
+  session nommée par l'identifiant du run : menu *Tracing → Sessions*, ou filtre *Session ID* de la
+  page *Traces*. La colonne `llm_trace_url` de la sortie mène à la trace de la ligne. Les lignes codées
+  par regex ou reprises avec `--cache` n'ont pas de trace ; `llm.classify` affiche le lien de la sienne.
 
 La copie locale du prompt (`llm/prompts/classification.txt` et `classification.config.json`) est
 versionnée par git : elle sert de secours (`--prompt-source fichier`) et aux tests hors réseau.
@@ -178,11 +183,16 @@ versionnée par git : elle sert de secours (`--prompt-source fichier`) et aux te
 ```bash
 uv run -m llm.prompt tirer                # version production de Langfuse -> copie locale (puis git diff, commit)
 uv run -m llm.prompt tirer --version 3    # une version précise
-uv run -m llm.prompt publier -m "…"       # copie locale -> nouvelle version, étiquetée production (premier envoi)
+uv run -m llm.prompt publier -m "…"       # copie locale -> nouvelle version, étiquetée production (premier envoi) ; affiche le projet et le lien
 ```
 
-`LANGFUSE_TRACING_ENABLED=false` coupe les traces ; `LANGFUSE_SAMPLE_RATE=0.2` n'en garde qu'une sur
-cinq. Les traces des tests `--reel` sont dans l'environnement `tests` de Langfuse.
+Après une modification faite dans Langfuse, `tirer` puis commiter la copie locale, pour que git garde
+l'historique.
+
+Les traces des tests `--reel` sont dans l'environnement `tests` de Langfuse, les autres dans
+l'environnement par défaut (sélecteur en haut des pages de l'interface). En local,
+`LANGFUSE_TRACING_ENABLED=false` coupe les traces et `LANGFUSE_SAMPLE_RATE=0.2` n'en garde qu'une sur
+cinq ; le pipeline Argo ne lit pas ces deux variables et trace tous les couples.
 
 ## Lancer un run avec Argo
 
@@ -190,8 +200,8 @@ cinq. Les traces des tests `--reel` sont dans l'environnement `tests` de Langfus
 
 | Étape | Rôle |
 |---|---|
-| `tests` | Vérifie que l'entrée, ses colonnes et les runs du cache existent, puis lance `pytest --reel` : en cas d'échec, rien d'autre n'est lancé |
-| `cache-regex` | Crée le run, reprend les réponses de runs précédents (si demandé), puis applique les regex. Gratuit |
+| `tests` | Vérifie que l'entrée, ses colonnes, les runs du cache et le prompt demandé existent, puis lance `pytest --reel` : en cas d'échec, rien d'autre n'est lancé |
+| `cache-regex` | Crée le run, où il fixe la version du prompt, reprend les réponses de runs précédents (si demandé), puis applique les regex. Gratuit |
 | `llm` | Envoie au LLM, avec recherche web, les lignes restantes de ce run. Sautée s'il n'en reste aucune |
 
 **Installation**, une fois (le code doit être poussé sur GitHub : chaque étape clone le dépôt) :
@@ -294,8 +304,9 @@ Les raccourcis clavier et les conventions de verdict sont dans l'aide de l'appli
 ## Autres commandes
 
 ```bash
-# Une seule enseigne, LLM seulement (pas de regex) ; affiche le JSON et la trace des recherches
-uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--no-force-search] [--max-searches 3] [--max-results 10] [--nomenclature …] [--prompt-source fichier]
+# Une seule enseigne, LLM seulement (pas de regex) ; affiche le JSON, la trace des recherches et le lien de la trace Langfuse
+uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--no-force-search] [--max-searches 3] [--max-results 10] [--nomenclature …] \
+    [--prompt-source fichier | --prompt-label essai | --prompt-version 3]
 
 # Contrôle des règles regex, à relancer après toute modification de rules/rules.py :
 # doit afficher 0 FAUX sur la liste annotée ; écrit codes / ambigus / non_codes dans --sortie
