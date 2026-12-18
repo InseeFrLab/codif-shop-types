@@ -29,7 +29,7 @@ from common.search_providers import PROVIDERS
 from outils import CODES_REGEX, IDS_LLM, JEU, Banc, Garde, PlafondAtteint
 from rules import REGLES, coder
 
-CODES_FAUX_LLM = {"MK2": "621", "MOBILITES GINKO": "651", "AIR BNB": "519"}
+CODES_FAUX_LLM = {"MK2": "621", "MOBILITES GINKO": "651", "ABRITEL": "519"}
 
 
 class FauxModele:
@@ -280,7 +280,7 @@ def test_deux_temps(banc, tmp_path):
 
 def test_commune_vide_et_doublon(banc, tmp_path):
     """La commune vide fait partie de la clé (jamais NULL) ; un couple en double n'est classé qu'une fois."""
-    jeu = [(1, "AIR BNB", None), (2, "MK2", "PARIS"), (3, "AIR BNB", None), (4, "MK2", "PARIS")]
+    jeu = [(1, "ABRITEL", None), (2, "MK2", "PARIS"), (3, "ABRITEL", None), (4, "MK2", "PARIS")]
     banc.entree = outils.ecrire_jeu(banc.con, str(tmp_path / "doublon.parquet"), jeu)
     debut = banc.lancer("--limit", "1")
     banc.cache_local(debut).unlink()

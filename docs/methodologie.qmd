@@ -155,7 +155,7 @@ reproductible, ne reçoit donc que ce que les regex ne savent pas coder sans ris
     qu'elle contient : `CARREFOUR` seul est codé 111 (hypermarché), mais `STATION CARREFOUR` est codé
     235 (station-service). De même, `FNAC` donne 221 (grande surface culture) mais `FNAC COM` donne
     313 (boutique en ligne), et `RESTAURANT SCOLAIRE` donne 421 (restauration scolaire) et non 411 ;
-  - 1 : marques et mots spécifiques (197 règles) : `DECATHLON` → 221, `PIZZERIA` → 411,
+  - 1 : marques et mots spécifiques (200 règles) : `DECATHLON` → 221, `PIZZERIA` → 411,
     `PISCINE` → 622 ;
   - 2 : mots génériques faibles (11 règles), comme `HOTEL`, `CHAUSSURES` ou `ASSOCIATION`. Ils ne
     codent que si rien d'autre ne matche : `CHAUSSURES` seul donne 233 (équipement de la personne),
@@ -169,7 +169,7 @@ reproductible, ne reçoit donc que ce que les regex ne savent pas coder sans ris
   sa fiabilité. Il est indépendant du niveau : le niveau décide quelle règle l'emporte, le tier dit
   d'où vient la règle. Il apparaît comme lettre finale de l'identifiant (`412-03A`).
   - A (151 règles) : déduites directement de la liste annotée.
-  - B (118 règles) : extensions par analogie, à partir de connaissances extérieures (`VITO`, `ENGEN`,
+  - B (121 règles) : extensions par analogie, à partir de connaissances extérieures (`VITO`, `ENGEN`,
     `DR <nom>`, `BAR <nom>`…). Elles sont à relire, et on peut les désactiver avec `--tiers A`.
 - **Libellés sans lieu d'achat.** Le code `99` n'est posé par la regex que par des règles exactes,
   qui portent sur le libellé entier. `A DOMICILE` est codé `99`, mais `COIFFEUR A DOMICILE` reste

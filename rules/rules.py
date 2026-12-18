@@ -551,8 +551,8 @@ add("651", X("BOLT", "TBM"), 1, "B", ref="ext. (analogie Uber)")
 add("652", W("SAUR", "SUEZ", "PLENITUDE", "TOTAL ELECTRIQUE", "CCAS"), 1, "B", ref="ext. (analogie Véolia, Edf, Engie, Mairie)")
 add("652", X("ANTS", "DGFP", "ENI"), 1, "B", ref="ext. (analogie Impôts, Edf)")
 add("653", W("GENERALI", "PREDICA", "QONTO"), 1, "B", ref="ext. (analogie Axa, Crédit Agricole)")
-add("659", W("PAYBYPHONE", "FLOWBIRD", r"HELLO ?ASSO", "PAROISSE", "PRESBYTERE", "AIRBNB", r"BOOKING(?: COM)?", "SELECTOUR"), 1, "B",
-    ref="ext. (analogie Parking, Eglise, Association, Agence de voyage)")
+add("659", W("PAYBYPHONE", "FLOWBIRD", r"HELLO ?ASSO", "PAROISSE", "PRESBYTERE", r"AIR ?B ?N ?B", "ARIBNB", r"BOOKING(?: COM)?", "SELECTOUR"), 1, "B",
+    ref="ext. (analogie Parking, Eglise, Association, Agence de voyage ; Air BnB, Air B N B, Aribnb = Airbnb : décision utilisateur)")
 add("659", X("ROTARY"), 1, "B", ref="ext. (association)")
 
 
@@ -571,7 +571,8 @@ add("211", W("DISTRICENTER"), 1, "B", ref="ext. (magasin généraliste : meubles
 add("121", X(r"ANGE(?: ET DELICES| LE CRES)?"), 1, "B", ref="ext. (Boulangerie Ange ; analogie Paul, Boulangerie)")
 add("121", W(r"AUX MERVEILLEUX(?: DE FRED)?"), 1, "B", ref="ext. (pâtisserie ; analogie Jeff de Bruges, Leonidas)")
 add("212", W(r"MAXI ?BAZAR"), 1, "B", ref="ext. (analogie Bazar, Gifi)")
-add("412", W(r"CLASS ?CROUTE", r"QUICK ANTILLES?", "COJEAN", r"O ?TACOS", "FIVE GUYS"), 1, "B", ref="ext. (analogie Subway, Quick, Burger King)")
+add("412", W(r"CLASS ?CROUTE", r"QUICK ANTILLES?", "COJEAN", r"(?:O|AU) ?TACOS", "FIVE GUYS"), 1, "B",
+    ref="ext. (analogie Subway, Quick, Burger King ; Au Tacos = O'Tacos écrit comme il se prononce : décision utilisateur)")
 add("222", W("TOM ET CO", "MEDOR ET COMPAGNIE", "TERRANIMO"), 1, "B", ref="ext. (animaleries en grande surface spécialisée ; analogie Maxi Zoo, Animalis, Zoo Passion en 222)")
 add("222", W("TOUT FAIRE MATERIAUX", "PROLIANS"), 1, "B", ref="ext. (négoce de matériaux ; analogie Point P, Gedimat)")
 add("212", W("EASY CASH"), 1, "B", ref="ext. (achat-vente d'occasion ; analogie Dépôt vente, Emmaüs)")
@@ -619,6 +620,13 @@ add("319", W("PATREON"), 1, "B",
     ref="ext. (plateforme d'abonnement à des créateurs : autre type de site ; analogie Netflix, Spotify) (décision utilisateur)")
 add("314", W(r"VISTA ?PRINT"), 1, "B",
     ref="ext. (impression personnalisée en ligne : e-commerce spécialisé ; analogie La Redoute, Wanimo.com) (décision utilisateur)")
+add("314", W(r"HELLO ?FRESH", r"MELLO ?FRESH"), 1, "B",
+    ref="ext. (ingrédients et recettes livrés à domicile : e-commerce alimentaire spécialisé ; analogie Bofrost, Locavor ; "
+        "Mello Fresh = faute de frappe) (décision utilisateur)")
+add("319", W(r"GOOGLE ?PLAY", "PLAY STORE", r"APP ?STORE"), 1, "B",
+    ref="ext. (boutiques d'applications et de contenus numériques, Google et Apple : autre type de site ; analogie Playstation Store, "
+        "Netflix) (décision utilisateur)")
+add("412", W("TACOS"), 1, "B", ref="ext. (tacos français, restauration rapide ; analogie Kebab, O'Tacos) (décision utilisateur)")
 
 
 # --------------------------------------------------------------------------------------
