@@ -1,8 +1,8 @@
 """Serper : clé, crédit restant, forme des résultats. Une seule vraie recherche pour les tests 12 et 13."""
 
 import pytest
-import requests
 
+from common.search_providers import RechercheIndisponible
 from outils import SEUIL_CREDIT, lire_credit
 
 
@@ -26,7 +26,7 @@ def test_12_cle_et_credit(garde):
 def test_12_recherche(request):
     try:
         trouve = request.getfixturevalue("recherche_serper")
-    except requests.RequestException as e:
+    except RechercheIndisponible as e:  # search_serper traduit les erreurs réseau et HTTP
         pytest.fail(f"recherche Serper impossible : {e}", pytrace=False)
     assert trouve["resultats"], "la recherche « MK2 Paris » ne donne aucun résultat"
 

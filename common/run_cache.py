@@ -13,6 +13,9 @@ CACHE LOCAL : data/cache/<run_id>.jsonl, une ligne par résultat, écrite dès q
 
 Une ligne du cache = un couple (libellé, commune) classé avec succès par le LLM, au format
 CACHE_COLUMNS (le même en JSONL et en Parquet). Les échecs ne sont pas gardés : ils sont retentés.
+Une réponse dont une recherche web a échoué (clé "erreur" dans searches : écrite avant que run.py
+n'abandonne ces couples, par exemple pendant une panne de Serper) est écartée au chargement, et
+refaite à la reprise (degradee).
 Tout ce que contient une ligne se retrouve dans la sortie (searches -> colonne trace_json) : quand le
 run est complet, le cache fait doublon et run.py le supprime (delete_cache).
 """
@@ -142,6 +145,11 @@ def from_row(row: dict) -> tuple[tuple[str, str], dict]:
     }
 
 
+def degradee(result: dict) -> bool:
+    """Réponse faite alors qu'une recherche web avait échoué (clé "erreur") : à ne jamais réutiliser."""
+    return any(isinstance(s, dict) and "erreur" in s for s in result.get("searches") or [])
+
+
 def write_part(con, rows: list[dict], cache_dir: str) -> str:
     """Écrit un checkpoint Parquet (nom unique) et renvoie son chemin."""
     path = f"{cache_dir}/part-{datetime.now():%Y%m%d%H%M%S}-{uuid.uuid4().hex[:8]}.parquet"
@@ -174,6 +182,8 @@ def load_cache(con, run_dir: str, local_path: Path) -> tuple[dict[tuple[str, str
     """Cache d'un run : checkpoints du dossier du run + JSONL local.
 
     Renvoie ({clé: résultat}, lignes du JSONL local absentes des checkpoints, à exporter).
+    Les réponses dégradées (degradee) sont écartées ligne par ligne, avant d'entrer dans le cache : une
+    réponse saine écrite ensuite pour la même clé est gardée, et l'écartée n'est jamais réexportée.
     """
     parts = list_files(con, f"{run_dir}/cache/*.parquet")
     exported = []
@@ -182,13 +192,26 @@ def load_cache(con, run_dir: str, local_path: Path) -> tuple[dict[tuple[str, str
         cur = con.execute("SELECT * FROM read_parquet(?, union_by_name = true)", [parts])
         names = [d[0] for d in cur.description]
         exported = [dict(zip(names, r)) for r in cur.fetchall()]
-    cache = dict(from_row(r) for r in exported)
+    cache: dict[tuple[str, str], dict] = {}
+    ecartees = set()
+    for row in exported:
+        key, result = from_row(row)
+        if degradee(result):
+            ecartees.add(key)
+            continue
+        cache[key] = result
     not_exported = []
     for row in read_local(local_path):
         key, result = from_row(row)
-        if key not in cache:
+        if degradee(result):
+            ecartees.add(key)
+        elif key not in cache:
             cache[key] = result
             not_exported.append(row)
+    ecartees -= set(cache)  # une réponse saine a été écrite depuis
+    if ecartees:
+        log(f"  cache du run : {len(ecartees)} réponse(s) faite(s) malgré une recherche web en échec, écartée(s) : "
+            "ces couples seront refaits")
     return cache, not_exported
 
 

@@ -11,8 +11,12 @@ PRINCIPE
           "moteurs_en_echec": [{"moteur", "raison"}],      # moteurs en échec
         }
 
-    En cas d'erreur (réseau, clé invalide...), la fonction lève une exception :
-    c'est websearch.web_search() qui l'attrape.
+    Quand le service ne peut pas répondre, la fonction lève RechercheIndisponible, avec
+    reessayer=True pour une panne passagère (connexion impossible ou coupée, délai dépassé, erreur
+    5xx, 408, 425 ou 429, réponse illisible, aucun moteur SearXNG n'a répondu) et reessayer=False
+    pour une erreur définitive (crédits épuisés, clé refusée, autre 4xx, adresse ou en-tête de la
+    requête invalide). websearch.py réessaie les pannes passagères, puis abandonne le couple : le modèle ne
+    reçoit jamais d'erreur de recherche, il ne répond donc jamais sans résultats de recherche.
 
 FOURNISSEURS
     - searxng : méta-moteur installé en local (./common/setup_searxng.sh), gratuit,
@@ -26,8 +30,9 @@ CHOIX DU FOURNISSEUR (par ordre de priorité)
     3. "searxng" par défaut
 
 AJOUTER UN FOURNISSEUR
-    Écrire une fonction search_xxx au format ci-dessus, l'ajouter au dictionnaire
-    PROVIDERS en bas du fichier (et, si besoin, ses prérequis dans check_provider).
+    Écrire une fonction search_xxx au format ci-dessus, qui lève RechercheIndisponible quand le
+    service ne répond pas (voir _requete et _json), l'ajouter au dictionnaire PROVIDERS en bas du
+    fichier (et, si besoin, ses prérequis dans check_provider, sa page d'état dans STATUTS).
 """
 
 import os
@@ -40,20 +45,75 @@ load_dotenv()
 
 DEFAULT_PROVIDER = "searxng"
 
+# Page d'état publique du service, citée quand une panne arrête la passe LLM.
+STATUTS = {"serper": "https://serper.betteruptime.com/"}
+
+
+class RechercheIndisponible(Exception):
+    """Le fournisseur de recherche n'a pas pu répondre.
+
+    `reessayer` : True pour une panne passagère (réseau, délai dépassé, erreur 5xx, 429, réponse
+    illisible), qui vaut la peine d'une nouvelle tentative ; False pour une erreur définitive
+    (crédits épuisés, clé refusée, autre 4xx). `details` : rempli par websearch._search (trace de
+    la recherche, avec toutes ses tentatives) ; `recherches` : par websearch.run_agent (recherches
+    du couple, celle-ci comprise).
+    """
+
+    def __init__(self, raison: str, reessayer: bool = False):
+        super().__init__(raison)
+        self.raison = raison
+        self.reessayer = reessayer
+        self.details: dict | None = None
+        self.recherches: list[dict] = []
+
+
+# Erreurs réseau passagères (une nouvelle tentative peut réussir) ; les autres erreurs de requests (adresse ou
+# en-tête invalides : configuration) sont définitives.
+ERREURS_PASSAGERES = (requests.exceptions.ConnectionError, requests.exceptions.Timeout,
+                      requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError)
+STATUTS_PASSAGERS = (408, 425, 429)  # en plus des 5xx
+
+
+def _requete(envoi) -> requests.Response:
+    """Envoie la requête (`envoi()`) et vérifie la réponse HTTP : lève RechercheIndisponible sinon."""
+    try:
+        r = envoi()
+    except requests.RequestException as e:  # délai dépassé, connexion refusée ou coupée, adresse invalide...
+        raise RechercheIndisponible(f"{type(e).__name__}: {e}", reessayer=isinstance(e, ERREURS_PASSAGERES)) from e
+    if r.status_code >= 400:
+        corps = " ".join((r.text or "").split())[:200]
+        passagere = r.status_code >= 500 or r.status_code in STATUTS_PASSAGERS
+        raise RechercheIndisponible(f"HTTP {r.status_code}" + (f" : {corps}" if corps else ""), reessayer=passagere)
+    return r
+
+
+def _json(r: requests.Response) -> dict:
+    """Corps JSON de la réponse ; une page non JSON (proxy, page d'erreur) est une panne passagère."""
+    try:
+        data = r.json()
+    except ValueError as e:  # requests.JSONDecodeError en dérive
+        debut = " ".join((r.text or "").split())[:200]
+        raise RechercheIndisponible(f"réponse illisible (pas du JSON) : {debut!r}", reessayer=True) from e
+    if not isinstance(data, dict):
+        raise RechercheIndisponible(f"réponse inattendue : {str(data)[:200]!r}", reessayer=True)
+    return data
+
 
 def search_searxng(query: str, max_results: int) -> dict:
     """Interroge l'instance SearXNG locale (adresse : SEARXNG_URL dans le .env)."""
     url = os.getenv("SEARXNG_URL", "http://127.0.0.1:8888")
     # SearXNG est appelé comme une API web ; format=json demande une réponse JSON.
-    r = requests.get(
+    r = _requete(lambda: requests.get(
         f"{url}/search",
         params={"q": query, "format": "json"},
         timeout=15,
-    )
-    r.raise_for_status()  # lève une erreur si le serveur répond avec un code d'échec
-    data = r.json()
+    ))
+    data = _json(r)
 
     all_results = data.get("results", [])
+    if not all_results and data.get("unresponsive_engines"):  # aucun moteur n'a répondu : ce n'est pas « aucun résultat »
+        echecs = ", ".join(f"{moteur} ({raison})" for moteur, raison in data["unresponsive_engines"])
+        raise RechercheIndisponible(f"aucun moteur n'a répondu : {echecs}"[:300], reessayer=True)
 
     return {
         # On ne garde que les N premiers résultats.
@@ -81,7 +141,7 @@ def search_searxng(query: str, max_results: int) -> dict:
 
 def search_serper(query: str, max_results: int) -> dict:
     """Interroge l'API Serper (résultats Google). Clé : SERPER_API_KEY dans le .env."""
-    r = requests.post(
+    r = _requete(lambda: requests.post(
         "https://google.serper.dev/search",
         headers={
             "X-API-KEY": os.environ["SERPER_API_KEY"],
@@ -96,9 +156,11 @@ def search_serper(query: str, max_results: int) -> dict:
             "hl": os.getenv("SERPER_HL", "fr"),
         },
         timeout=15,
-    )
-    r.raise_for_status()
-    data = r.json()
+    ))
+    data = _json(r)
+    # Réponse d'erreur de Serper, avec un code 200 : {"message": ..., "statusCode": ...} sans résultats.
+    if "organic" not in data and data.get("message"):
+        raise RechercheIndisponible(f"réponse d'erreur de Serper : {str(data['message'])[:200]}", reessayer=True)
 
     # "organic" contient les résultats de recherche classiques (hors encadrés).
     organic = data.get("organic", [])[:max_results]

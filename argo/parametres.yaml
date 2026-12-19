@@ -22,9 +22,9 @@ spec:
       # Runs dont on reprend les réponses : identifiants (comme run_04122026_1512_18_8d88) ou chemins *_coded.parquet, séparés par des espaces.
       # "" = pas de cache
       - name: cache
-        value: ""
+        value: "run_18122026_1544_11_3a5e" # cache suite au pb côté Serper du 19/12/26
 
-      # "reel"   : tous les tests, environ 5 magasins envoyés au LLM et 6 à 16 recherches Serper (PAYANT)
+      # "reel"   : tous les tests, environ 5 magasins envoyés au LLM et 6 à 16 recherches Serper sans panne (chaque nouvelle tentative compte en plus, plafond 20) (PAYANT)
       # "reseau" : tests gratuits seulement (ne détectent pas une clé Serper refusée)
       - name: tests
         value: "reel"

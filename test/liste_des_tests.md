@@ -86,11 +86,11 @@ Le fichier de test du dépôt, `data/shops.parquet` (14 lignes), envoie 10 coupl
 Estimation pour un lancement complet :
 
 - **LLM :** environ 5 couples (1 pour le test 14, 2 pour le test 15, 2 pour le test 16, aucun pour le test 17).
-- **Serper :** au moins une recherche par couple. Un couple peut en faire plusieurs, 3 au plus (valeur par défaut de `--max-searches`), d'où 6 à 16 recherches, en comptant celle du test 12.
+- **Serper :** au moins une recherche par couple. Un couple peut en faire plusieurs, 3 au plus (valeur par défaut de `--max-searches`), d'où 6 à 16 recherches, en comptant celle du test 12. Ce sont des tentatives : une recherche retentée après une panne passagère de Serper (3 tentatives au plus) compte autant de fois qu'elle a été envoyée.
 
 ## Décisions
 
-- **Plafonds** : 10 couples envoyés au LLM, 40 appels au modèle et 20 recherches Serper par lancement. Le client du modèle peut refaire une fois un appel en échec : ce second envoi n'est pas compté.
+- **Plafonds** : 10 couples envoyés au LLM, 40 appels au modèle et 20 recherches Serper par lancement. Le client du modèle peut refaire une fois un appel en échec : ce second envoi n'est pas compté. Côté Serper, au contraire, chaque tentative d'une recherche compte : un Serper instable peut donc atteindre le plafond de 20 recherches.
 - **Ordre** : les tests gratuits (1 à 9, et la lecture du crédit du test 12) passent avant les tests payants. Si un accès échoue, aucun appel payant n'est fait. Seule exception : une clé Serper refusée n'est constatée qu'à la vraie recherche du test 12, après les deux ou trois appels au modèle des tests 10 et 11.
 - **Dossier de test sur le S3** : `tests/` à côté de `runs/`, avec un sous-dossier par lancement, supprimé à la fin. Deux lancements simultanés ne s'effacent pas l'un l'autre. Les restes de plus de 24 h (lancement tué) sont supprimés au lancement suivant.
 - **Enseigne de référence du test 14** : MOBILITES GINKO, à Besançon, code attendu 651. Un autre code valide donne une alerte, pas un échec.
@@ -102,8 +102,18 @@ Estimation pour un lancement complet :
 - **Test 11** : si llm.lab ignorait `tool_choice="required"` au lieu de le refuser, les lignes ne tomberaient pas en erreur : elles seraient codées sans recherche. Le test vérifie donc qu'un appel d'outil est bien renvoyé.
 - **Test 12** : le crédit restant vient d'une adresse que Serper ne documente pas (`/account`). Si elle ne répond pas, le bilan affiche « inconnu », sans échec.
 - **Test 13** : le titre et l'adresse sont exigés pour chaque résultat, l'extrait pour au moins un.
-- **Tests 14 et 15** : une recherche Serper en échec compte comme une recherche dans la sortie de `run.py`. Les tests exigent une recherche réussie.
+- **Tests 14 et 15** : une recherche Serper qui échoue encore après ses nouvelles tentatives abandonne le couple : la ligne est en erreur, sans code, et le test échoue sur ce message (« Recherche web indisponible »). Une ligne codée n'a donc jamais de recherche en échec ; les tests exigent tout de même une recherche réussie avec des résultats, car une recherche peut réussir sans résultat, et une requête vide est refusée sans être une recherche.
 - **Test 14** : il utilise le prompt Langfuse étiqueté `production`, comme un run, et vérifie que la version est rendue.
 - **Traces des tests** : avec `--reel`, les traces partent dans l'environnement `tests` de Langfuse (`LANGFUSE_TRACING_ENVIRONMENT`), à part de celles des runs.
 - **Ajout** : hors réseau, aucun test ne contacte Langfuse (variables `LANGFUSE_*` retirées, copie locale du prompt). Le vrai SDK y est tout de même vérifié : ses spans restent en mémoire. Ces tests contrôlent une trace par couple dans la session du run, les appels au modèle reliés à la version du prompt, les recherches avec le texte lu par le modèle, une recherche refusée en avertissement, la version figée dans `run.json` et relue à la reprise, et le refus de reprendre un run dont la copie locale du prompt a changé.
 - **Ajout** : les tests 15 à 17 sont aussi rejoués hors réseau avec un faux LLM (`test_0_hors_reseau.py`), avec ceux du garde-fou de coût et du découpage en deux temps utilisé par Argo.
+- **Ajout** : une panne de la recherche web est simulée hors réseau (`test_0_hors_reseau.py`, sans attente entre les tentatives). Ces tests vérifient qu'aucun magasin n'est codé sans les résultats demandés :
+
+  - `test_recherche_en_echec` : panne passagère, 3 tentatives puis couple abandonné, sans autre appel au modèle ; ligne en erreur, hors du cache, refaite à la reprise une fois Serper rétabli ;
+  - `test_recherche_reessayee` : une recherche réussie à la deuxième tentative donne une ligne codée normalement, réutilisable avec `--cache` ;
+  - `test_erreur_definitive` : erreur définitive (crédit épuisé, clé refusée, exception inattendue), une seule tentative, et la passe LLM s'arrête dès le premier couple ;
+  - `test_arret_de_la_passe` : après plusieurs couples abandonnés d'affilée, plus aucun couple ne démarre et les lignes non lancées restent en attente, avec leur cause ; une requête vide est refusée sans appeler Serper, la recherche reste imposée, et le compte n'est pas remis à zéro ;
+  - `test_panne_avec_plusieurs_demandes` : deux recherches demandées d'un coup, la seconde ne part pas si la première échoue ;
+  - `test_statuts_serper` et `test_statuts_searxng` : chaque réponse du fournisseur (erreur réseau, délai dépassé, 5xx, 408, 429, page illisible, réponse d'erreur, aucun moteur SearXNG disponible, crédit épuisé, clé refusée, en-tête invalide) est classée en panne passagère ou en erreur définitive ;
+  - `test_cache_sans_reponse_degradee` et `test_reprise_sans_reponse_degradee` : une réponse faite malgré une recherche en échec, écrite par une version antérieure, n'est reprise ni par `--cache` ni par `--resume` ;
+  - `test_traces_recherche_indisponible` : la trace Langfuse du couple abandonné et sa recherche sont au niveau ERROR.
