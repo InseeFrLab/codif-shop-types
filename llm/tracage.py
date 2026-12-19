@@ -6,7 +6,9 @@ CE QUE MONTRE UNE TRACE (dans l'interface de Langfuse)
       ├─ appel au modèle (generation)   messages complets envoyés au modèle (prompt, demandes d'outil,
       │                                 résultats de recherche), outils proposés, réponse, tokens, durée
       ├─ web_search (tool)              requête et nombre de résultats demandés ; sortie : le texte exact
-      │                                 renvoyé au modèle, et le détail (titres, URL, extraits, crédits)
+      │                                 renvoyé au modèle, et le détail (titres, URL, extraits, crédits,
+      │                                 tentatives) ; niveau ERROR si le fournisseur n'a pas pu répondre :
+      │                                 le couple s'arrête alors là, et sa trace est au niveau ERROR
       ├─ appel au modèle (generation)   …
       …
     Les traces d'un run forment une session dont l'identifiant est le run_id. Chaque appel au modèle est
@@ -170,10 +172,13 @@ class Observation:
                                    "output": getattr(usage, "completion_tokens", 0) or 0})
 
     def resultat(self, texte: str, details: dict) -> None:
-        """Recherche web : texte renvoyé au modèle et détail (moteurs, résultats, crédits, durée)."""
+        """Recherche web : texte renvoyé au modèle et détail (moteurs, résultats, crédits, durée, tentatives).
+        Une recherche en échec (clé "erreur") n'envoie rien au modèle : websearch relance l'exception, et
+        l'observation passe au niveau ERROR."""
         erreur = details.get("erreur")
+        cles = ("moteurs_utilises", "moteurs_en_echec", "credits", "duree_s", "tentatives", "erreurs_precedentes")
         self.update(output={"texte_pour_le_modele": texte, "resultats": details.get("resultats", [])},
-                    metadata={k: details.get(k) for k in ("moteurs_utilises", "moteurs_en_echec", "credits", "duree_s")},
+                    metadata={k: details.get(k) for k in cles if k in details},
                     **({"level": "WARNING", "status_message": erreur} if erreur else {}))
 
 
@@ -232,10 +237,10 @@ def recherche(requete: str, nb_resultats: int, fournisseur: str):
                         metadata={"fournisseur": fournisseur})
 
 
-def refus(arguments: str, texte: str) -> None:
-    """Une recherche demandée au-delà du maximum : refusée, sans appel au fournisseur."""
+def refus(arguments: str, texte: str, motif: str = "nombre maximal de recherches atteint") -> None:
+    """Une recherche refusée, sans appel au fournisseur : au-delà du maximum, ou requête vide."""
     with _observation(name="web_search", as_type="tool", input=arguments, output=texte, level="WARNING",
-                      status_message="nombre maximal de recherches atteint"):
+                      status_message=motif):
         pass
 
 

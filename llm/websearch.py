@@ -37,6 +37,12 @@ UTILISATION
     affichée dans le terminal (sur stderr) ; si elle n'apparaît pas, le modèle
     a répondu sans chercher.
 
+PANNE DU FOURNISSEUR DE RECHERCHE
+    Une recherche qui échoue sur une panne passagère est retentée (ATTENTES_RECHERCHE). Si elle
+    échoue encore, ou sur une erreur définitive (crédits, clé), run_agent lève
+    RechercheIndisponible : le couple s'arrête là, sans autre appel au modèle. Le modèle ne reçoit
+    donc jamais d'erreur de recherche et ne répond jamais sans les résultats qu'il a demandés.
+
 TRACES
     Chaque appel au modèle (_create) et chaque recherche (web_search, ou recherche refusée) est une
     observation Langfuse, enfant de la trace du couple ouverte par classification.py (voir tracage.py).
@@ -51,7 +57,7 @@ from dotenv import load_dotenv
 
 from llm import tracage
 from llm.client import get_client  # le client OpenAI configuré pour llm.lab (client.py)
-from common.search_providers import PROVIDERS, check_provider, resolve_provider
+from common.search_providers import PROVIDERS, RechercheIndisponible, check_provider, resolve_provider
 
 # Lit le fichier .env pour remplir les variables d'environnement.
 load_dotenv()
@@ -60,6 +66,9 @@ load_dotenv()
 MAX_SEARCHES = 3  # recherches par enseigne ; ensuite, le modèle doit répondre (pas de boucle sans fin)
 MAX_RESULTS = 10  # résultats que le modèle peut demander pour une recherche (Serper n'en renvoie pas plus)
 DEFAULT_RESULTS = 5  # résultats d'une recherche quand le modèle ne précise rien
+# Attentes (secondes) avant chaque nouvelle tentative d'une recherche en panne passagère : 3 tentatives
+# au plus. Les tests hors réseau les mettent à 0.
+ATTENTES_RECHERCHE = (2, 10)
 
 # Description de l'outil, envoyée au modèle à chaque requête. C'est ce texte qui
 # permet au modèle de savoir quand et comment utiliser l'outil : la "description"
@@ -105,6 +114,7 @@ def build_tools(max_results: int = MAX_RESULTS) -> list[dict]:
 
 TOOLS = build_tools()
 REFUS = "Recherche refusée : nombre maximal de recherches atteint."
+REFUS_VIDE = "Recherche refusée : requête vide. Écris le nom de l'enseigne (suivi de la ville)."
 
 
 def positive_int(text: str) -> int:
@@ -133,21 +143,35 @@ def web_search(
       - texte   : les résultats sous forme de texte compact, envoyé au modèle ;
       - détails : un dictionnaire décrivant la recherche (requête, nombre de résultats
                   demandés "nb_demandes", moteurs qui ont répondu, moteurs en échec, résultats retenus avec leur titre, URL
-                  et extrait, durée "duree_s" en secondes), pour garder une trace de ce
+                  et extrait, durée "duree_s" en secondes, nombre de "tentatives"), pour garder une trace de ce
                   qui a été fait. Le modèle ne voit pas ce dictionnaire (il ne reçoit
                   que le texte).
 
     `provider` : "searxng" ou "serper" (sinon SEARCH_PROVIDER, sinon "searxng").
+    Lève RechercheIndisponible (avec `details`) si le fournisseur n'a pas pu répondre.
     """
     provider = resolve_provider(provider)
     with tracage.recherche(query, max_results, provider) as trace:
-        text, details = _search(query, provider, max_results)
+        try:
+            text, details = _search(query, provider, max_results)
+        except RechercheIndisponible as e:
+            trace.resultat("", e.details)  # puis l'observation passe au niveau ERROR
+            raise
         trace.resultat(text, details)
     return text, details
 
 
 def _search(query: str, provider: str, max_results: int) -> tuple[str, dict]:
-    """La recherche elle-même (voir web_search)."""
+    """La recherche elle-même (voir web_search), avec les nouvelles tentatives.
+
+    Une panne passagère (RechercheIndisponible avec reessayer=True) est retentée après chaque
+    attente de ATTENTES_RECHERCHE ; une erreur définitive, ou toute autre exception du fournisseur,
+    ne l'est pas. Après le dernier échec : RechercheIndisponible, dont `details` porte "erreur",
+    "definitive" et "tentatives". Une recherche réussie n'a jamais la clé "erreur" (les messages des
+    tentatives ratées sont dans "erreurs_precedentes") : c'est elle qui marque une recherche en
+    échec, dans les caches comme dans la sortie. Seules les Exception sont interceptées : un arrêt
+    (Ctrl+C) ou le plafond des tests passent.
+    """
     start = time.monotonic()
     details = {
         "requete": query,
@@ -156,18 +180,33 @@ def _search(query: str, provider: str, max_results: int) -> tuple[str, dict]:
         "moteurs_en_echec": [],
         "resultats": [],
     }
-    try:
-        # Le fournisseur renvoie toujours le même format (voir search_providers.py).
-        found = PROVIDERS[provider](query, max_results)
-    except Exception as e:
-        # En cas de souci (service arrêté, timeout, clé invalide...), on renvoie
-        # l'erreur sous forme de texte au modèle plutôt que de faire planter le
-        # programme.
-        details["erreur"] = str(e)
-        details["duree_s"] = round(time.monotonic() - start, 2)
-        return f"Erreur de recherche : {e}", details
+    echecs: list[str] = []
+    for tentative in range(1, len(ATTENTES_RECHERCHE) + 2):
+        details["tentatives"] = tentative
+        try:
+            # Le fournisseur renvoie toujours le même format (voir search_providers.py). Nom relu à
+            # chaque tentative : les tests comptent chaque requête envoyée.
+            found = PROVIDERS[provider](query, max_results)
+            break
+        except Exception as e:
+            erreur = e if isinstance(e, RechercheIndisponible) else RechercheIndisponible(f"{type(e).__name__}: {e}")
+            echecs.append(erreur.raison or type(e).__name__)
+            if erreur.reessayer and tentative <= len(ATTENTES_RECHERCHE):
+                time.sleep(ATTENTES_RECHERCHE[tentative - 1])
+                continue
+            details["erreur"] = echecs[-1]
+            details["definitive"] = not erreur.reessayer
+            if echecs[:-1]:
+                details["erreurs_precedentes"] = echecs[:-1]
+            details["duree_s"] = round(time.monotonic() - start, 2)  # tentatives et attentes comprises
+            erreur.details = details
+            if erreur is e:
+                raise
+            raise erreur from e
 
-    details["duree_s"] = round(time.monotonic() - start, 2)  # attente du fournisseur
+    if echecs:
+        details["erreurs_precedentes"] = echecs
+    details["duree_s"] = round(time.monotonic() - start, 2)  # attente du fournisseur (tentatives comprises)
     results = found["resultats"]
     details["moteurs_utilises"] = found["moteurs_utilises"]
     details["moteurs_en_echec"] = found["moteurs_en_echec"]
@@ -250,6 +289,12 @@ def run_agent(
     appel, accepté par llm.lab). Sans effet si websearch=False.
     `max_searches` : nombre maximal de recherches ; les suivantes sont refusées et le modèle doit répondre.
     `max_results` : nombre maximal de résultats que le modèle peut demander pour une recherche.
+
+    Si une recherche échoue (fournisseur en panne, voir _search), lève RechercheIndisponible, dont
+    `recherches` contient les recherches du couple (celle-ci comprise) : le couple s'arrête là, sans
+    autre appel au modèle, même si d'autres recherches étaient demandées dans le même tour. Une
+    requête vide est refusée sans appeler le fournisseur : elle compte dans le maximum, mais n'est pas
+    une recherche (absente de la liste renvoyée ; avec force_search, la recherche reste imposée).
     """
     client = get_client()
     model = os.environ["LLM_LAB_MODEL"]
@@ -260,12 +305,13 @@ def run_agent(
     provider = resolve_provider(provider)
     check_provider(provider)  # échoue tout de suite si la clé ou le nom est invalide
     searches: list[dict] = []  # le détail des recherches effectivement lancées
+    n_vides = 0  # requêtes vides refusées : hors de `searches` (aucune recherche faite), mais dans le maximum
 
     tools = build_tools(max_results)
-    while len(searches) < max_searches:
+    while len(searches) + n_vides < max_searches:
         # On envoie la conversation + la description des outils disponibles.
-        # Recherche imposée : au premier tour, tool_choice="required" oblige le modèle à
-        # demander un outil. Sinon, on laisse le modèle décider (paramètre non envoyé).
+        # Recherche imposée : tant qu'aucune recherche n'a été faite, tool_choice="required" oblige le
+        # modèle à demander un outil. Sinon, on laisse le modèle décider (paramètre non envoyé).
         forced = {"tool_choice": "required"} if force_search and not searches else {}
         response = _create(client, stats, model=model, messages=messages, tools=tools, **forced)
         message = response.choices[0].message
@@ -279,15 +325,29 @@ def run_agent(
         # (role "tool", relié à la demande par son identifiant tool_call_id).
         messages.append(message)
         for call in message.tool_calls:
-            if len(searches) >= max_searches:  # plusieurs demandes dans le même tour : chacune attend une réponse
+            if len(searches) + n_vides >= max_searches:  # plusieurs demandes dans le même tour : chacune attend une réponse
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": REFUS})
                 tracage.refus(call.function.arguments, REFUS)
                 continue
             args = json.loads(call.function.arguments)  # ex. {"query": "..."}
             num_results = clean_num_results(args.get("num_results"), max_results)
+            query = str(args.get("query") or "").strip()
+            if not query:  # erreur du modèle : rien à chercher ; compte dans le maximum (pas de boucle sans fin)
+                n_vides += 1
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": REFUS_VIDE})
+                tracage.refus(call.function.arguments, REFUS_VIDE, "requête vide")
+                continue
             if verbose:
-                print(f"[tool] web_search({args.get('query')!r}, {num_results} résultats)", file=sys.stderr)
-            text, details = web_search(args.get("query", ""), provider, num_results)
+                print(f"[tool] web_search({query!r}, {num_results} résultats)", file=sys.stderr)
+            try:
+                text, details = web_search(query, provider, num_results)
+            except RechercheIndisponible as e:
+                # Fournisseur en panne : le couple s'arrête, le modèle ne répondra pas sans résultats.
+                searches.append(e.details or {"requete": query, "erreur": e.raison, "tentatives": 1})
+                if stats is not None:
+                    stats["search_s"] = stats.get("search_s", 0.0) + (e.details or {}).get("duree_s", 0.0)
+                e.recherches = searches
+                raise
             searches.append(details)  # trace pour l'appelant ; le modèle ne la voit pas
             if stats is not None:
                 stats["search_s"] = stats.get("search_s", 0.0) + details.get("duree_s", 0.0)

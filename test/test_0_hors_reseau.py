@@ -16,16 +16,18 @@ from types import SimpleNamespace as Objet
 
 import duckdb
 import pytest
+import requests
 
 import common.s3
+import common.search_providers
 import llm.classification
 import llm.prompt
 import llm.websearch
 import outils
 from llm import tracage
 import run
-from common.run_cache import read_metrics, read_run_info
-from common.search_providers import PROVIDERS
+from common.run_cache import read_metrics, read_run_info, to_row, write_part
+from common.search_providers import PROVIDERS, RechercheIndisponible
 from outils import CODES_REGEX, IDS_LLM, JEU, Banc, Garde, PlafondAtteint
 from rules import REGLES, coder
 
@@ -80,6 +82,7 @@ def banc(tmp_path, monkeypatch):
     monkeypatch.setattr(llm.classification, "run_agent", garde.couple(outils.AGENT))
     monkeypatch.setattr(llm.websearch, "_create", garde.appel(outils.CREATE))
     monkeypatch.setitem(PROVIDERS, "serper", garde.recherche(fausse_recherche))
+    monkeypatch.setattr(llm.websearch, "ATTENTES_RECHERCHE", (0, 0))  # nouvelles tentatives sans attendre
 
     codes = sorted({r.code[:i] for r in REGLES for i in range(1, len(r.code) + 1)})
     nomenclature = {c: f"Libellé {c}" for c in codes}
@@ -296,15 +299,237 @@ def test_run_incomplet(banc):
     assert banc.lancer("--no-llm").code == 0
 
 
-def test_recherche_en_echec(banc, monkeypatch):
-    """Serper en panne : run.py finit normalement, mais les vérifications doivent le voir."""
-    def panne(query, max_results):
+# --------------------------------------------------------------------------------------
+# Panne du fournisseur de recherche : jamais de code sans recherche
+# --------------------------------------------------------------------------------------
+def panne(reessayer=True, message="HTTP 500 : Scraping failed"):
+    """Serper qui ne répond plus : panne passagère (retentée) ou erreur définitive."""
+    def recherche(query, max_results):
+        time.sleep(0.01)
+        raise RechercheIndisponible(message, reessayer=reessayer)
+    return recherche
+
+
+def jeu_llm(n: int) -> list[tuple]:
+    """n couples distincts envoyés au LLM : MK2 et MOBILITES GINKO (laissés au LLM par les règles), communes variées."""
+    villes = ["PARIS", "LYON", "LILLE", "NANTES", "DOLE", "METZ"]
+    return [(i + 1, ("MK2", "MOBILITES GINKO")[i % 2], villes[i]) for i in range(n)]
+
+
+def test_recherche_en_echec(banc, monkeypatch, tmp_path):
+    """Serper en panne : le couple est abandonné après les nouvelles tentatives, sans autre appel au modèle ni
+    code ; la ligne est en erreur, hors du cache, et refaite à la reprise."""
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(panne()))
+    debut = banc.lancer("--fail-if-incomplete", "--summary-dir", str(tmp_path / "bilan"))
+    assert debut.code == run.EXIT_INCOMPLETE
+    for x in (debut.par_id()[i] for i in IDS_LLM):
+        assert (x["method"], x["code"], x["llm_calls"]) == ("error", None, 1)
+        assert x["error"] == "Recherche web indisponible (serper) : HTTP 500 : Scraping failed (3 tentatives)"
+        [recherche] = json.loads(x["trace_json"])
+        assert (recherche["erreur"], recherche["tentatives"], recherche["definitive"]) == ("HTTP 500 : Scraping failed", 3, False)
+        assert recherche["erreurs_precedentes"] == ["HTTP 500 : Scraping failed"] * 2
+    assert banc.garde.compte == {"couples": 2, "appels": 2, "recherches": 6}
+    assert not banc.cache_local(debut).exists() or not banc.cache_local(debut).read_text()
+    assert (tmp_path / "bilan" / "n_llm").read_text() == "2"
+    mesures = read_metrics(banc.con, debut.dossier)
+    assert (mesures["couples_error"], mesures["couples_search_unavailable"], mesures["search_stops"]) == (2, 2, 0)
+
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(fausse_recherche))  # Serper rétabli
+    fin = banc.lancer("--fail-if-incomplete", resume=debut.run_id)
+    assert banc.garde.compte["couples"] == 4
+    outils.verifier_sortie(fin, banc.nomenclature)
+    outils.verifier_fin(banc, fin)
+
+
+def test_recherche_reessayee(banc, monkeypatch):
+    """Une panne passagère est retentée : la ligne est codée normalement, sans clé « erreur », donc réutilisable."""
+    echecs = [RechercheIndisponible("HTTP 429", reessayer=True)]
+
+    def recherche(query, max_results):
+        if echecs:
+            raise echecs.pop()
+        return fausse_recherche(query, max_results)
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(recherche))
+    r = banc.lancer("--limit", "1")
+    x = r.par_id()[IDS_LLM[0]]
+    assert (x["method"], x["code"]) == ("llm", CODES_FAUX_LLM[x["MAG_DEP"]])
+    [recherche_faite] = json.loads(x["trace_json"])
+    assert "erreur" not in recherche_faite
+    assert (recherche_faite["tentatives"], recherche_faite["erreurs_precedentes"]) == (2, ["HTTP 429"])
+    assert banc.garde.compte == {"couples": 1, "appels": 2, "recherches": 2}
+    repris = banc.lancer("--limit", "0", "--cache", r.run_id)
+    assert repris.par_id()[IDS_LLM[0]]["cache_source"] == r.sortie
+
+
+def test_erreur_definitive(banc, monkeypatch):
+    """Crédits épuisés, clé refusée ou bogue : une seule tentative, et la passe s'arrête dès le premier couple."""
+    def bogue(query, max_results):
         raise RuntimeError("403 crédit épuisé")
-    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(panne))
-    r = banc.lancer()
-    assert r.code == 0 and all(x["llm_websearch"] for x in r.lignes if x["ID"] in IDS_LLM)
-    with pytest.raises(AssertionError, match="aucune recherche web réussie.*403 crédit épuisé"):
-        outils.verifier_sortie(r, banc.nomenclature)
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(bogue))
+    r = banc.lancer("--workers", "1", "--fail-if-incomplete")
+    assert r.code == run.EXIT_INCOMPLETE
+    premier, second = (r.par_id()[i] for i in IDS_LLM)
+    assert (premier["method"], premier["error"]) == (
+        "error", "Recherche web indisponible (serper) : RuntimeError: 403 crédit épuisé (1 tentative)")
+    assert (second["method"], second["error"]) == ("pending", run.NON_TRAITE)
+    assert banc.garde.compte == {"couples": 1, "appels": 1, "recherches": 1}
+    assert "vérifier les crédits et la clé" in r.journal and "betteruptime" not in r.journal
+    mesures = read_metrics(banc.con, r.dossier)
+    assert (mesures["couples_search_unavailable"], mesures["search_stops"]) == (1, 1)
+    assert mesures["last_search_stop"].endswith(premier["error"])
+
+
+class ModeleRequeteVide(FauxModele):
+    """À Lyon, demande une recherche sans requête ; ailleurs, comme FauxModele."""
+
+    def create(self, *, messages, tool_choice=None, **kwargs):
+        if tool_choice == "required" and "- Ville : LYON" in messages[0]["content"]:
+            appel = Objet(id="1", function=Objet(name="web_search", arguments=json.dumps({"query": "  "})))
+            return Objet(choices=[Objet(message=Objet(content=None, tool_calls=[appel]))],
+                         usage=Objet(total_tokens=12, prompt_tokens=10, completion_tokens=2))
+        return super().create(messages=messages, tool_choice=tool_choice, **kwargs)
+
+
+def test_arret_de_la_passe(banc, monkeypatch, tmp_path):
+    """Couples abandonnés d'affilée : la passe s'arrête, aucun couple ne démarre plus, les lignes non lancées
+    restent en attente avec la cause. Un couple sans vraie recherche (requêtes vides, refusées sans appeler Serper)
+    ne remet pas le compteur à zéro, et ne passe pas pour une recherche web."""
+    monkeypatch.setattr(run, "ARRET_RECHERCHE", 2)
+    monkeypatch.setattr(llm.websearch, "get_client", ModeleRequeteVide)
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(panne()))
+    banc.entree = outils.ecrire_jeu(banc.con, str(tmp_path / "panne.parquet"), jeu_llm(5))
+    r = banc.lancer("--workers", "1", "--fail-if-incomplete")
+    assert r.code == run.EXIT_INCOMPLETE
+    assert [x["method"] for x in r.lignes] == ["error", "llm", "error", "pending", "pending"]
+    assert [x["error"] for x in r.lignes if x["method"] == "pending"] == [run.NON_TRAITE] * 2
+    lyon = r.lignes[1]  # 3 requêtes vides refusées (la recherche reste imposée), puis réponse sans recherche
+    assert (lyon["llm_websearch"], lyon["llm_search_count"], lyon["llm_calls"], lyon["trace_json"]) == (False, 0, 4, "[]")
+    assert banc.garde.compte == {"couples": 3, "appels": 6, "recherches": 6}
+    assert "RECHERCHE WEB INDISPONIBLE (serper)" in r.journal and "https://serper.betteruptime.com/" in r.journal
+    assert "2 couple(s) non lancé(s)" in r.journal
+
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(fausse_recherche))  # Serper rétabli
+    fin = banc.lancer("--fail-if-incomplete", resume=r.run_id)
+    assert [x["method"] for x in fin.lignes] == ["llm"] * 5 and all(x["error"] is None for x in fin.lignes)
+    assert banc.garde.compte["couples"] == 3 + 4  # le couple de Lyon, codé, n'est pas refait
+    outils.verifier_fin(banc, fin)
+
+
+def test_panne_avec_plusieurs_demandes(banc, insatiable, monkeypatch):
+    """Deux recherches demandées dans le même tour : la première échoue, la seconde ne part pas."""
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(panne()))
+    r = banc.lancer("--limit", "1")
+    x = r.par_id()[IDS_LLM[0]]
+    assert (x["method"], x["llm_search_count"]) == ("error", 1)
+    assert banc.garde.compte == {"couples": 1, "appels": 1, "recherches": 3}
+
+
+class FausseReponse:
+    """Réponse HTTP minimale (status_code, text, json)."""
+
+    def __init__(self, statut: int, texte: str):
+        self.status_code, self.text = statut, texte
+
+    def json(self):
+        return json.loads(self.text)
+
+
+@pytest.mark.parametrize("reponse, reessayer, message", [
+    (FausseReponse(500, '{"message":"Scraping failed."}'), True, 'HTTP 500 : {"message":"Scraping failed."}'),
+    (FausseReponse(502, ""), True, "HTTP 502"),
+    (FausseReponse(429, "Too Many Requests"), True, "HTTP 429 : Too Many Requests"),
+    (requests.exceptions.ReadTimeout("Read timed out."), True, "ReadTimeout: Read timed out."),
+    (requests.exceptions.ConnectionError("refusée"), True, "ConnectionError: refusée"),
+    (requests.exceptions.ChunkedEncodingError("coupée"), True, "ChunkedEncodingError: coupée"),
+    (FausseReponse(200, "<html>proxy</html>"), True, "réponse illisible (pas du JSON) : '<html>proxy</html>'"),
+    (FausseReponse(200, '{"message": "Scraping failed.", "statusCode": 500}'), True, "réponse d'erreur de Serper : Scraping failed."),
+    (FausseReponse(400, '{"message":"Not enough credits","statusCode":400}'), False,
+     'HTTP 400 : {"message":"Not enough credits","statusCode":400}'),
+    (FausseReponse(403, '{"message":"Unauthorized."}'), False, 'HTTP 403 : {"message":"Unauthorized."}'),
+    (FausseReponse(408, ""), True, "HTTP 408"),
+    (requests.exceptions.InvalidHeader("en-tête invalide"), False, "InvalidHeader: en-tête invalide"),
+])
+def test_statuts_serper(banc, monkeypatch, reponse, reessayer, message):
+    """Les réponses de Serper (simulées : requests.post est remplacé) deviennent des pannes passagères ou
+    définitives. L'appel passe par le garde-fou du banc, avec sa fausse clé."""
+    def post(*_, **__):
+        if isinstance(reponse, Exception):
+            raise reponse
+        return reponse
+    monkeypatch.setattr(common.search_providers.requests, "post", post)
+    with pytest.raises(RechercheIndisponible) as e:
+        banc.garde.recherche(outils.SERPER)("MK2 Paris", 5)
+    assert (e.value.reessayer, e.value.raison) == (reessayer, message)
+
+
+def test_statuts_searxng(monkeypatch):
+    """SearXNG suit les mêmes règles (requests.get remplacé : rien ne part). Aucun résultat parce qu'aucun moteur
+    n'a répondu est une panne, pas « Aucun résultat »."""
+    bloque = json.dumps({"results": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"], ["google", "timeout"]]})
+    reponses = [FausseReponse(502, "Bad Gateway"), FausseReponse(404, "absent"), FausseReponse(200, "pas du JSON"),
+                FausseReponse(200, bloque)]
+    monkeypatch.setattr(common.search_providers.requests, "get", lambda *_, **__: reponses.pop(0))
+    obtenu = []
+    for _ in range(4):
+        with pytest.raises(RechercheIndisponible) as e:
+            common.search_providers.search_searxng("MK2 Paris", 5)
+        obtenu.append(e.value.reessayer)
+    assert obtenu == [True, False, True, True]
+    assert e.value.raison == "aucun moteur n'a répondu : duckduckgo (CAPTCHA), google (timeout)"
+    vide = json.dumps({"results": [], "unresponsive_engines": []})  # vraiment aucun résultat : pas une panne
+    monkeypatch.setattr(common.search_providers.requests, "get", lambda *_, **__: FausseReponse(200, vide))
+    assert common.search_providers.search_searxng("MK2 Paris", 5)["resultats"] == []
+
+
+def test_cache_sans_reponse_degradee(banc, tmp_path):
+    """--cache ne reprend pas une réponse du LLM faite malgré une recherche en échec (sortie écrite avant la
+    correction) : le couple repart au LLM. Un « erreur » cité dans un extrait ne compte pas."""
+    source = banc.lancer()
+    degradee = '[{"requete": "MK2 PARIS", "erreur": "HTTP 500", "resultats": []}]'
+    citee = json.dumps([{"requete": "MOBILITES GINKO", "resultats": [{"titre": "t", "url": "u", "extrait": 'le mot "erreur": ici'}]}],
+                       ensure_ascii=False)
+    fichier = str(tmp_path / "ancien_coded.parquet")
+    banc.con.execute(f"""COPY (SELECT * REPLACE (CASE MAG_DEP WHEN 'MK2' THEN ? WHEN 'MOBILITES GINKO' THEN ? ELSE trace_json END
+                                              AS trace_json) FROM read_parquet(?)) TO '{fichier}' (FORMAT parquet)""",
+                     [degradee, citee, source.sortie])
+    avant = banc.garde.compte["couples"]
+    r = banc.lancer("--cache", fichier)
+    assert banc.garde.compte["couples"] - avant == 1
+    mk2, ginko = (r.par_id()[i] for i in IDS_LLM)
+    assert (mk2["method"], mk2["cache_source"]) == ("llm", None)
+    assert (ginko["method"], ginko["cache_source"]) == ("llm", fichier)
+    assert "1 couple(s) dont la réponse du LLM a été faite malgré une recherche web en échec" in r.journal
+    outils.verifier_fin(banc, r)
+
+
+def test_reprise_sans_reponse_degradee(banc):
+    """--resume refait une réponse dégradée du cache du run, qu'elle soit dans les checkpoints (comme dans
+    Argo) ou dans le JSONL local ; une réponse saine écrite ensuite pour la même clé est gardée."""
+    def ligne(nom, ville, recherches, justification="ancien"):
+        return to_row((nom, ville), {"code": CODES_FAUX_LLM[nom], "confidence": "haute", "justification": justification,
+                                     "searches": recherches, "model": "faux", "provider": "serper", "tokens": 1})
+    ratee = [{"requete": "x", "erreur": "HTTP 500", "resultats": []}]
+    saine = [{"requete": "x", "resultats": [{"titre": "t", "url": "u", "extrait": "e"}]}]
+
+    # Checkpoint (dossier du run) : MK2 dégradée -> refaite
+    debut = banc.lancer("--no-llm")
+    write_part(banc.con, [ligne("MK2", "PARIS", ratee)], f"{debut.dossier}/cache")
+    fin = banc.lancer(resume=debut.run_id)
+    assert banc.garde.compte["couples"] == 2
+    assert fin.par_id()[IDS_LLM[0]]["llm_justification"] == "faux LLM : MK2"
+    assert "1 réponse(s) faite(s) malgré une recherche web en échec" in fin.journal
+    outils.verifier_fin(banc, fin)
+
+    # JSONL local : MK2 dégradée puis saine -> la saine est gardée, sans appel
+    debut = banc.lancer("--no-llm")
+    banc.cache_local(debut).parent.mkdir(parents=True, exist_ok=True)
+    banc.cache_local(debut).write_text("".join(json.dumps(ligne("MK2", "PARIS", r, j)) + "\n"
+                                               for r, j in ((ratee, "dégradée"), (saine, "saine"))))
+    fin = banc.lancer(resume=debut.run_id)
+    assert banc.garde.compte["couples"] == 3  # seul MOBILITES GINKO est appelé
+    mk2 = fin.par_id()[IDS_LLM[0]]
+    assert mk2["llm_justification"] == "saine" and "erreur" not in mk2["trace_json"]
+    outils.verifier_fin(banc, fin)
 
 
 # --------------------------------------------------------------------------------------
@@ -515,6 +740,18 @@ def test_traces_recherche_refusee(langfuse_memoire, banc, insatiable):
                if s.attributes.get("langfuse.observation.type") == "tool"]
     assert len(outils_) == 4  # 2 tours de 2 demandes : 3 recherches faites, 1 refusée
     assert [a.get("langfuse.observation.level") for a in outils_].count("WARNING") == 1
+
+
+def test_traces_recherche_indisponible(langfuse_memoire, banc, monkeypatch):
+    """Un couple abandonné (Serper en panne) : la recherche et la trace du couple sont au niveau ERROR."""
+    exportateur, _ = langfuse_memoire
+    monkeypatch.setitem(PROVIDERS, "serper", banc.garde.recherche(panne()))
+    banc.lancer("--limit", "1", "--prompt-source", "langfuse")
+    [spans] = spans_par_trace(exportateur).values()
+    niveaux = {s.attributes["langfuse.observation.type"]: s.attributes.get("langfuse.observation.level") for s in spans}
+    assert niveaux == {"agent": "ERROR", "generation": None, "tool": "ERROR"}, niveaux
+    racine = next(s for s in spans if s.attributes["langfuse.observation.type"] == "agent")
+    assert racine.attributes["langfuse.observation.status_message"].startswith("Recherche web indisponible (serper)")
 
 
 # --------------------------------------------------------------------------------------

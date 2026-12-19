@@ -57,7 +57,8 @@ uv run pytest            # hors réseau : configuration, et pipeline avec un fau
 
 - `--reel` envoie environ 5 magasins au LLM et fait 6 à 16 recherches Serper. Des plafonds arrêtent les
   tests à 10 magasins, 40 appels au modèle (hors nouvel essai automatique d'un appel en échec) ou 20
-  recherches.
+  recherches. Les recherches sont comptées par tentative : une recherche retentée après une panne
+  passagère de Serper compte plusieurs fois, et un Serper instable peut atteindre le plafond.
 - Les tests gratuits passent en premier. Quand un test échoue, ceux qui en dépendent sont sautés : si le
   jeton S3 a expiré, par exemple, aucun appel payant n'est fait.
 - Les fichiers de test sont écrits dans `$S3/tests/<identifiant>/`, supprimé à la fin, même après un
@@ -132,8 +133,9 @@ l'identifiant affiché au démarrage (c'est aussi le nom du dossier du run) :
 uv run run.py --resume run_03122026_1015_22_a3f9
 ```
 
-Seuls les magasins manquants et les échecs repartent au LLM. Le cache est supprimé quand toutes les
-lignes ont un code. Un nouveau run ne réutilise jamais le cache d'un autre run : voir `--cache`.
+Seuls les magasins manquants et les échecs repartent au LLM, y compris ceux abandonnés sur une panne
+de la recherche web (voir plus bas). Le cache est supprimé quand toutes les lignes ont un code. Un
+nouveau run ne réutilise jamais le cache d'un autre run : voir `--cache`.
 Détails : [méthodologie, « Cache et reprise »](https://inseefrlab.github.io/codif-shop-types/#sec-cache).
 
 ### Réutiliser les sorties de runs précédents : `--cache`
@@ -156,8 +158,30 @@ d'abord être repris.
   regex ni LLM. Par défaut, seules les réponses du LLM sont reprises.
 - Si un couple est dans plusieurs fichiers, la prédiction la plus récente gagne.
 - La liste des fichiers est figée dans `run.json` : une reprise relit les mêmes.
+- Une réponse du LLM faite malgré une recherche web en échec n'est jamais reprise, quels que soient
+  `--cache-methods` et `--cache-websearch` : le couple repart au LLM. Il n'y en a que dans des sorties
+  produites par une version antérieure du pipeline, pendant une panne de Serper.
 
 Règles complètes : [méthodologie, « Réutiliser les sorties de runs précédents »](https://inseefrlab.github.io/codif-shop-types/#sec-cache-sorties).
+
+### Panne de la recherche web
+
+Serper a des pannes de temps en temps (sa [page d'état](https://serper.betteruptime.com/) en liste
+plusieurs par mois). Un magasin n'est jamais codé sans les résultats de recherche que le modèle a
+demandés : une recherche en échec est retentée deux fois (après 2 s puis 10 s) si la panne semble
+passagère, puis le magasin est abandonné, en `error`, sans code, avec « Recherche web indisponible
+(serper) : … » dans la colonne `error`. Après 5 magasins abandonnés d'affilée, ou dès une erreur
+définitive (crédit épuisé, clé refusée), la passe LLM s'arrête : le journal affiche « RECHERCHE WEB
+INDISPONIBLE », les magasins pas encore lancés restent en `pending` (« Non traité : passe LLM
+arrêtée… ») et le run est incomplet.
+
+Ces lignes sont refaites à la reprise. Dans Argo, il suffit d'attendre les relances de l'étape `llm`
+(environ 1 h 15, voir plus bas) ; après une panne plus longue, une fois le service rétabli, reprendre
+le run avec `--resume <identifiant>` en local, ou lancer un nouveau workflow avec
+`cache: <identifiant>`. Sur une erreur définitive, vérifier d'abord le crédit et la clé Serper. Une
+sortie ancienne qui contient des réponses faites malgré une recherche en échec se répare par un
+nouveau run avec `--cache <identifiant>` (voir plus haut). Détails :
+[méthodologie, « Panne du fournisseur de recherche »](https://inseefrlab.github.io/codif-shop-types/#sec-panne-recherche).
 
 ## Langfuse : prompt versionné et traces
 
@@ -251,14 +275,21 @@ On peut aussi lancer un run sans `parametres.yaml`, depuis l'interface Argo : *W
   déplacer l'étiquette `production` dans Langfuse, sans pousser de code. `prompt-source: fichier` prend
   la copie locale de la branche.
 - `tests: reseau` remplace les tests payants par les tests gratuits, qui ne détectent pas une clé Serper
-  refusée (simple alerte) : les magasins seraient alors codés sans résultat web.
+  refusée (simple alerte) : l'étape `llm` s'arrêterait alors dès les premiers magasins, sans rien
+  coder, et de même à chacune de ses relances.
 - La sortie va dans `$S3/runs/<identifiant>/`, comme pour un run lancé à la main. L'identifiant (`run_id`)
   et les comptes (`n_cache` et `n_regex` en lignes, `n_llm` en couples distincts) s'affichent dans les
   sorties de l'étape `cache-regex`.
 - La recherche web passe toujours par Serper.
-- S'il reste des lignes en erreur, l'étape `llm` est relancée jusqu'à 3 fois, et ne refait que les lignes
-  manquantes. Si elle finit en échec, la sortie existe quand même, avec ces lignes en erreur : on reprend
-  le run avec `--resume <identifiant>`.
+- S'il reste des lignes en erreur ou en attente, l'étape `llm` est relancée jusqu'à 4 fois, après 5,
+  10, 20 puis 40 min (environ 1 h 15 en tout), et ne refait que ces lignes. Ce délai couvre une courte
+  panne de la recherche web (voir plus haut) ; les autres erreurs (du LLM, par exemple) puisent dans
+  les mêmes 4 relances.
+- Si l'étape `llm` finit en échec, la sortie existe quand même, avec ces lignes en erreur ou en
+  attente. Le modèle Argo ne sait pas reprendre un run existant : on reprend le run en local avec
+  `--resume <identifiant>`, ou on lance un nouveau workflow avec `cache: <identifiant>` (ses lignes
+  sans code repartent au LLM). Ne pas utiliser *Retry* sur l'ancien workflow, qui relancerait le code
+  de l'époque, ni *Resubmit*, qui referait tout le run et repaierait chaque magasin.
 
 ## Annoter un fichier codé : `annotation.app`
 

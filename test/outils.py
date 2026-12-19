@@ -54,7 +54,8 @@ class Garde:
 
     Les trois points de passage sont ceux que le pipeline cherche au moment de l'appel :
     llm.classification.run_agent (un par couple), llm.websearch._create (un par appel au modèle) et
-    PROVIDERS["serper"] (un par recherche). Un test qui appelle le modèle ou Serper directement doit
+    PROVIDERS["serper"] (un par requête envoyée : une recherche retentée après une panne passagère compte
+    autant de fois, voir websearch.ATTENTES_RECHERCHE). Un test qui appelle le modèle ou Serper directement doit
     passer par eux aussi. Le client du modèle peut refaire une fois un appel en échec (max_retries=1, llm/client.py) :
     cette seconde requête n'est pas comptée, et peut partir après un arrêt si l'appel était déjà en cours.
     """
@@ -335,8 +336,9 @@ def lire(con, chemin: str) -> list[dict]:
 # Vérifications
 # --------------------------------------------------------------------------------------
 def verifier_recherches(recherches: list[dict]) -> None:
-    """Au moins une recherche web a RÉUSSI. Une recherche en échec est dans la liste elle aussi (champ
-    "erreur", aucun résultat) : compter les recherches ne suffit pas."""
+    """Au moins une recherche web a RÉUSSI, avec des résultats. Depuis que le pipeline abandonne un couple
+    dont une recherche échoue, une ligne codée n'a plus de recherche en échec (champ "erreur") ; mais une
+    recherche peut réussir sans résultat, ou être refusée (requête vide) : compter les recherches ne suffit pas."""
     assert recherches, "aucune recherche web"
     reussies = [r for r in recherches if not r.get("erreur") and r["resultats"]]
     assert reussies, "aucune recherche web réussie : " + " ; ".join(

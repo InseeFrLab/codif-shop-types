@@ -104,7 +104,9 @@ entrée Parquet (libellé, commune)
    l'outil `web_search` plusieurs fois avant de répondre, 3 au plus par défaut, et choisit le nombre
    de résultats de chaque recherche : 5 par défaut, 10 au plus
    (@sec-function-calling, @sec-fournisseurs). Le prompt est la version de Langfuse fixée à la création
-   du run, et chaque couple y laisse une trace (@sec-langfuse).
+   du run, et chaque couple y laisse une trace (@sec-langfuse). Si le fournisseur de recherche ne
+   répond pas, même après de nouvelles tentatives, le couple est abandonné sans code, et des pannes
+   répétées arrêtent la passe LLM (@sec-panne-recherche).
 4. **Validation.** La réponse doit contenir un JSON dont le code existe dans la nomenclature. Sinon,
    la ligne passe en `method=error`. Chaque réponse valide est ajoutée au cache.
 5. **Cohérence** (`common/coherence.py`). Les libellés équivalents qui ont reçu des codes différents
@@ -115,7 +117,7 @@ entrée Parquet (libellé, commune)
 | Colonne | Contenu |
 |---|---|
 | `code`, `store_type` | Code final et son libellé dans la nomenclature |
-| `method` | Origine du code : `regex`, `llm`, `error` (échec du LLM) ou `pending` (pas traité) |
+| `method` | Origine du code : `regex`, `llm`, `error` (échec du LLM, ou recherche web indisponible) ou `pending` (pas traité) |
 | `cache_source` | Fichier de sortie du run précédent qui a produit la prédiction reprise (`--cache`, @sec-cache-sorties), même après plusieurs reprises de cache en cache ; vide si la ligne a été codée par ce run |
 | `regex_status` | `code`, `ambigu` ou `aucune` |
 | `regex_rules`, `regex_tier` | Règle(s) gagnante(s) (ex. `412-03A`) et leur tier, c.-à-d. leur origine : `A` (liste annotée) ou `B` (analogie, à relire) ; voir @sec-regles |
@@ -128,9 +130,9 @@ entrée Parquet (libellé, commune)
 | `llm_duration_s`, `llm_inference_s`, `llm_search_s` | Durée du classement du couple, en secondes, dont l'attente du modèle et l'attente des recherches web (@sec-metriques) |
 | `llm_prompt_version` | Version Langfuse du prompt utilisé ; vide avec la copie locale (@sec-langfuse) |
 | `llm_trace_url` | Lien vers la trace Langfuse du couple : tout ce que le modèle a lu, cherché et répondu ; vide si Langfuse n'est pas configuré |
-| `error` | Message d'erreur si le LLM a échoué |
+| `error` | Message d'erreur si le LLM a échoué ; « Recherche web indisponible (…) : … » si le fournisseur de recherche n'a pas répondu (couple abandonné, sans code) ; « Non traité : passe LLM arrêtée (recherche web indisponible) » pour une ligne en attente que l'arrêt de la passe a empêché de lancer (@sec-panne-recherche) |
 | `coherence_codes` | Codes divergents du groupe de libellés équivalents (ex. `129,323`), vide si cohérent |
-| `trace_json` | Détail complet des recherches (requête, moteurs, et pour chaque résultat le titre, l'adresse et l'extrait lus par le modèle ; extraits absents des traces les plus anciennes) |
+| `trace_json` | Détail complet des recherches (requête, moteurs, tentatives, et pour chaque résultat le titre, l'adresse et l'extrait lus par le modèle ; extraits absents des traces les plus anciennes) |
 
 Dans la sortie, `llm_websearch` est un booléen, `llm_search_count`, `llm_calls`, `llm_prompt_version`
 et les colonnes de tokens sont des entiers, les durées sont des réels, et les cases vides valent `null`.
@@ -255,6 +257,9 @@ la boucle d'appels :
 4. Quand il a fait le nombre maximal de recherches du run (`--max-searches`, 3 par défaut), toute autre
    recherche est refusée et un dernier appel avec `tool_choice="none"` l'oblige à répondre avec ce
    qu'il a déjà trouvé. Ce maximum est aussi écrit dans le prompt.
+5. Si une recherche échoue parce que le fournisseur ne répond pas, même après de nouvelles
+   tentatives, la boucle s'arrête là : le modèle n'est plus rappelé et le couple n'a pas de code
+   (@sec-panne-recherche).
 
 **Recherche imposée.** Par défaut (`--force-search`), le modèle doit faire au moins une recherche
 avant de répondre. Une consigne dans le prompt ne suffit pas : le modèle peut l'ignorer. On l'impose
@@ -317,13 +322,19 @@ homonyme. Le modèle doit retenir l'établissement le plus probable, ou répondr
 trancher. La même requête peut renvoyer d'autres résultats un autre jour, ou même quelques minutes
 plus tard (@sec-fournisseurs).
 
-Si la recherche ne trouve rien, le modèle reçoit « Aucun résultat. ». Si elle échoue (Serper
-injoignable, clé invalide), il reçoit « Erreur de recherche : » suivi de la raison. Il peut alors
-chercher autrement ou répondre sans résultats, et le run continue.
+Si la recherche ne trouve rien, le modèle reçoit « Aucun résultat. ». Une requête vide est refusée
+sans interroger le moteur : le modèle reçoit « Recherche refusée : requête vide », peut continuer, et
+cette demande compte dans le maximum de recherches. Elle n'est pas une recherche : elle n'apparaît
+pas dans `trace_json` (Langfuse la montre, au niveau *WARNING*), et avec la recherche obligatoire le
+modèle doit encore en faire une vraie. En revanche, le modèle ne reçoit jamais d'erreur
+de recherche : si le fournisseur ne répond pas (Serper injoignable ou en panne, crédits épuisés, clé
+refusée), la recherche est retentée si la panne semble passagère, puis le couple est abandonné sans
+nouvel appel au modèle (@sec-panne-recherche). Le modèle ne répond donc jamais sans les résultats
+qu'il a demandés.
 
 **Ce que le programme garde pour la relecture.** En plus du texte envoyé au modèle, le programme
-enregistre pour chaque recherche une trace : la requête, le nombre de résultats demandés, les moteurs qui ont répondu ou échoué, et
-les résultats (titre, adresse et extrait). Ces résultats sont exactement ceux que le modèle a lus :
+enregistre pour chaque recherche une trace : la requête, le nombre de résultats demandés, les moteurs qui ont répondu ou échoué,
+le nombre de tentatives (`tentatives`, @sec-panne-recherche) et les résultats (titre, adresse et extrait). Ces résultats sont exactement ceux que le modèle a lus :
 un relecteur peut donc vérifier que la justification du modèle s'appuie bien sur ce qu'il a vu.
 Cette trace sert seulement à la relecture : elle n'est pas envoyée au modèle, qui ne reçoit que le
 texte montré plus haut. Elle apparaît dans la colonne `trace_json` (une entrée par recherche), dans
@@ -339,7 +350,8 @@ résultats est reproduit ici) :
                 "url": "https://www.tripadvisor.fr/Restaurant_Review-g947973-d13144300-Reviews-L_Atelier-Malakoff_Hauts_de_Seine_Ile_de_France.html",
                 "extrait": "Une cuisine familiale avec de très bonnes surprises. Le poisson est entier et pas en filet. Les recette portugaises à base de porc sont très bonne.",
                 "moteurs": ["google"]}],
- "credits": 1}
+ "credits": 1,
+ "tentatives": 1}
 ```
 
 Avec Serper, le seul moteur est Google, et la trace indique les crédits consommés. Avec SearXNG, elle
@@ -352,12 +364,24 @@ liste les moteurs interrogés et ceux qui ont échoué (par exemple DuckDuckGo b
 | Nature | méta-moteur installé en local (`common/setup_searxng.sh`, sans Docker) | API payante ([serper.dev](https://serper.dev)) |
 | Moteurs | plusieurs (Brave, Google CSE, DuckDuckGo…) ; leur liste varie d'une requête à l'autre | Google uniquement |
 | Coût | gratuit | 1 crédit par recherche |
-| Fiabilité | moteurs parfois bloqués (captcha, limite de requêtes) | stable |
+| Fiabilité | moteurs parfois bloqués (captcha, limite de requêtes) | stable, avec des pannes de temps en temps (@sec-panne-recherche) |
 
 Chaque fournisseur est une fonction `search_xxx(query, max_results)` de `common/search_providers.py`.
 Toutes renvoient le même format (`resultats`, `moteurs_utilises`, `moteurs_en_echec`, et `credits`
-pour Serper). Pour ajouter un fournisseur, il suffit d'écrire la fonction et de l'enregistrer dans
-`PROVIDERS`.
+pour Serper). Quand le service ne peut pas répondre, la fonction lève `RechercheIndisponible` et
+indique si cela vaut la peine de réessayer :
+
+- `reessayer=True` pour une panne passagère : connexion impossible ou coupée, délai dépassé, erreur
+  HTTP 5xx, 408, 425 ou 429, réponse qui n'est pas du JSON, réponse d'erreur de Serper, ou, pour
+  SearXNG, aucun moteur qui a répondu (moteurs bloqués : ce n'est pas « aucun résultat ») ;
+- `reessayer=False` pour une erreur définitive : les autres erreurs 4xx, comme des crédits épuisés
+  (400 « Not enough credits ») ou une clé refusée (403), et les requêtes impossibles à envoyer
+  (adresse ou en-tête invalide).
+
+Toute autre exception levée par la fonction est traitée comme une erreur définitive. Pour ajouter un
+fournisseur, il suffit d'écrire une fonction qui respecte ce format et ce contrat (`_requete` et
+`_json` font le tri pour une API HTTP), et de l'enregistrer dans `PROVIDERS` ; si le service a une
+page d'état publique, on l'ajoute à `STATUTS`, et le journal la citera en cas de panne.
 
 Le fournisseur est choisi dans cet ordre : option `--search-provider`, puis variable `SEARCH_PROVIDER`,
 puis `searxng`. `check_provider()` vérifie ses prérequis avant tout appel au modèle.
@@ -487,6 +511,64 @@ d'artistes, atelier de musique), le même restaurant mais par une page Tripadvis
 (tripadvisor.de), et une autre société. On ne peut pas dire laquelle des causes ci-dessus a joué.
 Conséquence : un run sans cache n'est pas exactement reproductible.
 
+### Panne du fournisseur de recherche {#sec-panne-recherche}
+
+Le fournisseur de recherche peut ne plus répondre : Serper a des pannes de temps en temps (sa
+[page d'état](https://serper.betteruptime.com/) en liste plusieurs par mois), et SearXNG s'arrête
+quand le service SSP Cloud redémarre. Le programme ne laisse alors jamais le modèle répondre sans les
+résultats qu'il a demandés : une telle réponse aurait l'air normale dans la sortie, alors que rien
+n'a été vérifié (@sec-recherche-obligatoire).
+
+**Nouvelles tentatives.** Une recherche en panne passagère (@sec-fournisseurs) est retentée après
+2 s, puis après 10 s : 3 tentatives au plus. Une erreur définitive n'est pas retentée. Dans
+`trace_json`, le champ `tentatives` donne le nombre de tentatives de chaque recherche ; une recherche
+réussie après un échec garde les messages des tentatives ratées (`erreurs_precedentes`), mais n'a
+jamais de champ `erreur`.
+
+**Couple abandonné.** Si la dernière tentative échoue, le couple s'arrête là : le modèle n'est plus
+rappelé, même s'il avait demandé d'autres recherches dans le même tour. La ligne passe en
+`method = error`, sans code, avec dans `error` « Recherche web indisponible (serper) : » suivi de la
+raison et du nombre de tentatives. Sa `trace_json` garde la recherche en échec (champs `erreur`,
+`definitive` et `tentatives` ; `duree_s` couvre les tentatives et les attentes), et dans Langfuse
+cette recherche et la trace du couple sont au niveau *ERROR*. Comme tout échec, la ligne n'entre pas
+dans le cache du run : une reprise la refait (@sec-cache).
+
+**Arrêt de la passe LLM.** Pendant une panne, inutile d'envoyer des couples qui seraient tous
+abandonnés. Après 5 couples abandonnés d'affilée, ou dès une erreur définitive (crédits, clé), la
+passe LLM s'arrête : aucun nouveau couple ne démarre, et ceux déjà en cours (au plus `--workers`)
+finissent normalement. Un couple codé après une recherche réussie remet le compte à zéro ; un couple
+sans recherche, ou en erreur du modèle, ne le change pas. Les couples qui n'ont pas été lancés restent en
+attente (`method = pending`), avec dans `error` « Non traité : passe LLM arrêtée (recherche web
+indisponible) ». Le journal affiche « RECHERCHE WEB INDISPONIBLE » et la raison, puis, en fin de
+passe, le nombre de couples non lancés et un conseil : la page d'état du service pour une panne
+passagère, vérifier les crédits et la clé pour une erreur définitive. `metrics.json` compte ces
+abandons et ces arrêts (@sec-metriques).
+
+**Reprise.** Le run est alors incomplet : le cache est gardé, et avec `--fail-if-incomplete` le
+programme sort avec le code 3. Une fois le service rétabli, `uv run run.py --resume <identifiant>` ne
+refait que les lignes en erreur ou en attente (@sec-cache). Dans Argo, ce code 3 relance l'étape LLM,
+qui reprend le run, pendant environ 1 h 15 (@sec-tests). Le modèle Argo ne sait pas reprendre un run
+existant : après une panne plus longue, lancer un nouveau workflow avec le paramètre `cache` égal à
+l'identifiant du run (ses réponses du LLM sont reprises, et seules les lignes restées sans réponse
+repartent au LLM), ou reprendre le run en local avec `--resume`.
+
+::: {.callout-warning title="Ni « Retry » ni « Resubmit » sur un ancien workflow Argo"}
+« Retry » relance ses étapes en échec avec le commit fixé à son lancement, donc une version du
+programme peut-être ancienne. « Resubmit » relance tout le workflow sous un nouveau run, sans les réponses
+déjà obtenues : chaque couple est payé une seconde fois.
+:::
+
+**Réparer une sortie plus ancienne.** Une version antérieure du programme renvoyait l'erreur de
+recherche au modèle, qui répondait quand même : la ligne avait un code, `method = llm`,
+`llm_websearch = true` et une colonne `error` vide ; seule `trace_json` montrait l'échec (champ
+`erreur`). Ces réponses dégradées ne sont plus jamais réutilisées : `--resume` les écarte du cache du
+run et les refait (@sec-cache), et `--cache` ne les reprend pas, quels que soient ses filtres
+(@sec-cache-sorties). Pour réparer une telle sortie, il suffit donc de lancer un nouveau run sur la
+même entrée avec `--cache <identifiant>` : les autres réponses du LLM sont reprises, et seules les
+lignes dégradées ou sans code repartent au LLM. Une ligne reprise garde toutefois la réponse du LLM,
+même si une règle regex ajoutée depuis la coderait. Si le run d'origine est incomplet,
+`--resume <identifiant>` suffit, et applique en plus les règles regex actuelles.
+
 ### Le prompt et la lecture de la réponse {#sec-prompt}
 
 Pour chaque couple (libellé, commune), le modèle reçoit un seul message, le prompt, qui lui donne
@@ -522,8 +604,10 @@ moyenne ou basse, avec la définition de chaque niveau) et une justification d'u
 À la réception, le programme isole ce JSON, même si le modèle l'a entouré de texte, et vérifie que
 le code existe bien dans la nomenclature. L'intitulé du poste écrit dans la sortie (`store_type`) est
 repris de la nomenclature, jamais de la réponse du modèle. Si la réponse est inexploitable (pas de
-JSON, code inconnu) ou si l'appel échoue, la ligne est marquée en erreur (`method = error`) et le run
-continue avec les lignes suivantes.
+JSON, code inconnu) ou si l'appel au modèle échoue, la ligne est marquée en erreur (`method = error`)
+et le run continue avec les lignes suivantes. Une panne du fournisseur de recherche est traitée à
+part : le couple est abandonné, et si les abandons se répètent, la passe LLM s'arrête
+(@sec-panne-recherche).
 
 ### Cache et reprise {#sec-cache}
 
@@ -549,13 +633,18 @@ la version du prompt en fait partie (@sec-langfuse). Le
 programme réunit le cache du S3 et le cache local, ne rappelle le LLM que pour les couples manquants
 (les échecs ne sont pas mis en cache : ils sont retentés), puis réécrit la sortie et complète
 `metrics.json` (@sec-metriques). Il refuse de
-reprendre avec un autre modèle que celui du début du run, pour ne pas mélanger deux modèles.
+reprendre avec un autre modèle que celui du début du run, pour ne pas mélanger deux modèles. Une
+réponse du cache faite malgré une recherche web en échec (écrite par une version antérieure du
+programme, par exemple pendant une panne de Serper) est écartée au chargement, et le journal compte
+ces réponses : leurs couples sont refaits (@sec-panne-recherche).
 
 **Fin du run.** Quand toutes les lignes ont un code (aucune en attente ni en erreur), le cache fait
 doublon avec la sortie : tout ce qu'il contient s'y retrouve, y compris le détail des recherches
 (`trace_json`). Le programme vérifie alors que la sortie a bien toutes les lignes, marque le run comme
 terminé dans `run.json`, puis supprime le cache, avec la commande `aws` pour le S3. Sinon (crash,
-Ctrl+C, `--limit`, erreurs), le cache est gardé et la commande de reprise s'affiche.
+Ctrl+C, `--limit`, erreurs, passe LLM arrêtée par une panne de la recherche), le cache est gardé. Le
+message final « Run incomplet » donne alors le nombre de lignes en attente et en erreur, la cause
+d'un arrêt sur panne de la recherche, et la commande de reprise.
 
 ### Réutiliser les sorties de runs précédents {#sec-cache-sorties}
 
@@ -576,7 +665,10 @@ local ; un motif comme `runs/*/*_coded.parquet` est permis :
   repassent par les règles actuelles ; `--cache-methods regex llm` reprend aussi les codes posés par
   la regex, et `--cache-websearch` ne garde que les réponses du LLM qui ont fait une recherche web.
   Les lignes sans code (`error`, `pending`) et celles dont le code n'existe pas dans la nomenclature
-  du run ne sont jamais reprises ;
+  du run ne sont jamais reprises. Les réponses du LLM faites malgré une recherche web en échec
+  (champ `erreur` dans `trace_json`, sorties d'une version antérieure du programme) ne le sont pas
+  non plus, quels que soient les filtres : le journal les compte, et ces couples repartent au LLM
+  (@sec-panne-recherche) ;
 - **doublons** : si un couple est dans plusieurs fichiers, la prédiction la plus récente gagne. Sa
   date est celle du run qui l'a produite, lue dans le nom du dossier de son fichier d'origine
   (`run_JJMMAAAA_HHMM_SS_xxxx`), sans avoir à ouvrir ce fichier ; à défaut, celle du fichier donné à
@@ -594,7 +686,7 @@ prédiction est reprise quels que soient le modèle et le prompt qui l'ont produ
 
 ### Parallélisme et suivi {#sec-parallelisme}
 
-Les appels au LLM partent en parallèle dans un pool de threads (`--workers`, 4 par défaut). Une ligne s'affiche à chaque réponse, avec le code, le nombre de recherches et la durée. Une ligne de suivi s'affiche aussi au moins toutes les 30 s, avec une estimation de la fin.
+Les appels au LLM partent en parallèle dans un pool de threads (`--workers`, 4 par défaut). Une ligne s'affiche à chaque réponse, avec le code, le nombre de recherches et la durée. Une ligne de suivi s'affiche aussi au moins toutes les 30 s : couples terminés et en cours, erreurs, dont les couples abandonnés faute de recherche web (« 3 erreur(s) (dont 2 recherche web indisponible) », @sec-panne-recherche), temps écoulé et estimation de la fin.
 Ces mesures sont aussi enregistrées (@sec-metriques).
 
 **Ce que représente un worker.** Un worker traite un couple (libellé, commune) du début à la fin :
@@ -637,13 +729,17 @@ Chaque run garde la trace de ce qu'il a consommé, à deux niveaux.
 | `model`, `workers` | Modèle, et nombre d'appels en parallèle de la dernière session |
 | `llm_wall_s`, `couples_per_min` | Temps réel cumulé des passes LLM, et débit qui en découle |
 | `couples_called`, `couples_error` | Couples envoyés au LLM, et parmi eux ceux en erreur |
+| `couples_search_unavailable` | Parmi les couples en erreur, ceux abandonnés parce que la recherche web était indisponible (@sec-panne-recherche) |
+| `search_stops`, `last_search_stop` | Passes LLM arrêtées par une panne de la recherche, et heure (UTC) et motif du dernier arrêt |
 | `model_calls`, `searches`, `search_credits` | Appels au modèle, recherches web et crédits Serper |
 | `prompt_tokens`, `completion_tokens`, `total_tokens` | Tokens consommés |
 | `couples_measured`, `duration_mean_s`, `duration_median_s`, `duration_p90_s` | Durée par couple : moyenne, médiane et 90^e^ centile |
 | `inference_mean_s`, `search_mean_s`, `tokens_mean` | Attente moyenne du modèle et des recherches, et tokens moyens, par couple |
 
 Les compteurs (temps réel, couples, appels, tokens) comptent toutes les tentatives, y compris celles
-qui ont échoué puis ont été refaites à la reprise. Les durées et tokens moyens portent sur les couples
+qui ont échoué puis ont été refaites à la reprise ; les couples qu'un arrêt de la passe n'a pas
+lancés ne sont pas comptés. Une recherche retentée après une panne passagère ne compte qu'une fois
+dans `searches`. Les durées et tokens moyens portent sur les couples
 codés par le LLM, cache compris ; les couples d'un cache plus ancien que ces mesures n'ont pas de
 valeurs et ne sont pas comptés.
 
@@ -689,7 +785,8 @@ Une copie locale du prompt est gardée dans le dépôt (`llm/prompts/classificat
   durée ;
 - chaque recherche web, avec la requête, le nombre de résultats demandé et le texte exact renvoyé au
   modèle ;
-- la réponse finale (code, confiance, justification), ou l'erreur.
+- la réponse finale (code, confiance, justification), ou l'erreur. La trace d'un couple abandonné
+  faute de recherche web est au niveau *ERROR*, comme sa recherche en échec (@sec-panne-recherche).
 
 Les traces d'un run forment une *session*, nommée par l'identifiant du run (menu *Sessions* de
 l'interface), et la colonne `llm_trace_url` mène directement à la trace d'une ligne. On voit ainsi d'un
@@ -708,9 +805,11 @@ trace tous les couples). Les libellés de l'enquête restent sur l'infrastructur
 
 **Tests.** Avant un run, une suite de tests (`uv run pytest --reel`) vérifie les accès (S3, Langfuse
 et son prompt `production`, llm.lab, Serper), puis classe quelques magasins avec de vrais appels : un run complet, une reprise et une
-réutilisation de sorties (@sec-cache, @sec-cache-sorties). Le nombre d'appels est plafonné. Un accès S3
+réutilisation de sorties (@sec-cache, @sec-cache-sorties). Le nombre d'appels est plafonné ; une
+recherche retentée après une panne passagère y compte autant de fois qu'elle est envoyée, si bien
+qu'un Serper instable peut atteindre le plafond. Un accès S3
 expiré, une clé absente ou un modèle indisponible arrête les tests avant toute dépense. Les mêmes vérifications tournent hors réseau avec un faux
-modèle (`uv run pytest`). Les tests contrôlent que la chaîne fonctionne, pas la qualité du codage, qui se
+modèle et un faux Serper (`uv run pytest`), qui simulent aussi des pannes de la recherche (@sec-panne-recherche). Les tests contrôlent que la chaîne fonctionne, pas la qualité du codage, qui se
 mesure par l'annotation humaine (@sec-annotation).
 
 **Pipeline Argo.** Un modèle Argo Workflows (`argo/codif-shop-types.yaml`) enchaîne trois étapes :
@@ -724,7 +823,11 @@ mesure par l'annotation humaine (@sec-annotation).
 
 Les lignes codées par la regex et celles du LLM sont donc traitées à part, mais restent dans le même run
 et la même sortie : il n'y a pas de fichiers à découper puis à fusionner. Si des lignes finissent en
-erreur, Argo relance la troisième étape, qui ne refait que celles-là.
+erreur ou restent en attente, par exemple après un arrêt de la passe LLM sur une panne de la
+recherche (@sec-panne-recherche), Argo relance la troisième étape, qui reprend le run et ne refait que
+celles-là : jusqu'à 4 fois, après 5, 10, 20 puis 40 min, soit environ 1 h 15 en tout. Ce budget de
+relances est partagé entre les pannes de la recherche et les erreurs ordinaires du LLM. Si tout échoue, la sortie existe quand même, avec ces lignes ; après une panne plus longue, on
+reprend le run comme indiqué au @sec-panne-recherche.
 
 ### Échantillonnage reproductible {#sec-echantillonnage}
 
@@ -840,6 +943,9 @@ prouvent rien sur la capacité du modèle à généraliser.
 - SearXNG s'arrête quand le service SSP Cloud redémarre. Certains de ses moteurs renvoient des
   captchas selon l'IP ; la recherche fonctionne alors avec les moteurs restants.
 - Serper est payant : au moins une recherche par libellé envoyé au LLM en mode par défaut.
+- Serper a des pannes de temps en temps (sa page d'état en liste plusieurs par mois). Les couples
+  touchés ne sont pas codés : ils restent en erreur ou en attente jusqu'à la reprise du run, et une
+  panne plus longue que les relances d'Argo laisse le run incomplet (@sec-panne-recherche).
 - Les résultats de Google varient d'un appel à l'autre, même avec les mêmes paramètres (@sec-fournisseurs) : un
   run sans cache n'est pas exactement reproductible.
 - Chaque appel au LLM est indépendant : le contrôle de cohérence signale les incohérences mais ne
