@@ -24,6 +24,7 @@ import unicodedata
 from pathlib import Path
 
 from common.s3 import S3_DIR, read_bytes
+from common.search_providers import RechercheIndisponible, resolve_provider
 from llm import tracage
 from llm.prompt import Prompt, lire_fichier, remplir
 from llm.websearch import DEFAULT_RESULTS, MAX_RESULTS, MAX_SEARCHES, run_agent
@@ -156,7 +157,10 @@ def classify_with_llm(
       - model, provider     : modèle LLM et fournisseur de recherche utilisés ;
       - prompt_version      : version Langfuse du prompt (None pour la copie locale) ;
       - trace_url           : lien vers la trace Langfuse du couple (None sans Langfuse) ;
-      - error, raw_answer   : message d'erreur et réponse brute du modèle en cas d'échec.
+      - error, raw_answer   : message d'erreur et réponse brute du modèle en cas d'échec ;
+      - search_unavailable  : "temporaire" ou "definitive" si le couple a été abandonné parce que le
+                              fournisseur de recherche n'a pas pu répondre (error commence alors par
+                              « Recherche web indisponible ») ; None sinon. Lu par le disjoncteur de run.py.
     """
     prompt = prompt or lire_fichier()
     result = {
@@ -177,6 +181,7 @@ def classify_with_llm(
         "trace_url": None,
         "error": None,
         "raw_answer": None,
+        "search_unavailable": None,
     }
     force_search = force_search and websearch  # sans outil, pas de recherche à imposer
     reglages = {"recherche_obligatoire": force_search, "recherche_web": websearch, "max_recherches": max_searches,
@@ -206,7 +211,16 @@ def _classify(result: dict, label, city, nomenclature, provider, websearch, exem
             [{"role": "user", "content": text}], provider, stats=stats, verbose=False,
             websearch=websearch, force_search=force_search, max_searches=max_searches, max_results=max_results,
         )
-    except Exception as e:  # réseau, clé invalide, fournisseur de recherche, etc.
+    except RechercheIndisponible as e:  # fournisseur en panne : couple abandonné, pas de réponse sans recherche
+        details = e.details or {}
+        tentatives = details.get("tentatives", 1)
+        result["error"] = (f"Recherche web indisponible ({resolve_provider(provider)}) : {e.raison} "
+                           f"({tentatives} tentative{'s' if tentatives > 1 else ''})")
+        result["search_unavailable"] = "temporaire" if e.reessayer else "definitive"
+        result["searches"] = e.recherches
+        copy_stats(result, stats, start)
+        return
+    except Exception as e:  # réseau, clé invalide, réponse du modèle illisible, etc.
         result["error"] = f"{type(e).__name__}: {e}"
         copy_stats(result, stats, start)
         return

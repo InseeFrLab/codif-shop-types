@@ -21,10 +21,14 @@ PRINCIPE
     sortie reprend toutes les colonnes d'entrée (avec leur type), plus les colonnes ci-dessous.
     Un run complet (aucune ligne en attente ni en erreur) supprime son cache, qui fait alors doublon
     avec la sortie. Sinon, le cache est gardé et le run se reprend avec --resume <run_id>.
+    Panne du fournisseur de recherche : le couple est abandonné (ligne en erreur, refaite à la reprise),
+    et après ARRET_RECHERCHE couples abandonnés d'affilée (ou dès une erreur définitive : crédits, clé)
+    la passe LLM s'arrête ; les lignes non lancées restent en attente (voir Disjoncteur).
 
 COLONNES AJOUTÉES
     code, store_type         code de la nomenclature et son libellé
-    method                   qui a posé le code : regex | llm | error (échec du LLM) | pending (pas traité)
+    method                   qui a posé le code : regex | llm | error (échec du LLM, ou recherche web
+                             indisponible : couple abandonné) | pending (pas traité)
     cache_source             ligne reprise du cache (--cache) : sortie du run qui a produit la prédiction
                              (l'origine, même après plusieurs reprises) ; vide si codée par ce run
     regex_status             résultat de la passe regex : code | ambigu | aucune
@@ -43,7 +47,10 @@ COLONNES AJOUTÉES
     llm_prompt_version       version Langfuse du prompt utilisé (vide avec --prompt-source fichier)
     llm_trace_url            lien vers la trace Langfuse du couple : contexte complet de la décision
                              (vide si Langfuse n'est pas configuré)
-    error                    message d'erreur si le LLM a échoué
+    error                    message d'erreur si le LLM a échoué ; « Recherche web indisponible (…) : … » si le
+                             fournisseur de recherche n'a pas pu répondre (couple abandonné, sans code) ;
+                             « Non traité : passe LLM arrêtée… » pour une ligne en attente parce que la
+                             passe s'est arrêtée sur une panne de la recherche
     coherence_codes          codes divergents du groupe de libellés équivalents (ex. 129,323), vide si
                              cohérent (voir common/coherence.py) : lignes à relire
     trace_json               détail complet des recherches web (requête, moteurs, résultats avec
@@ -76,6 +83,7 @@ import os
 import signal
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
@@ -90,7 +98,7 @@ from common.paths import DATA_DIR
 from common.run_cache import (RunCache, delete_cache, has_cache, is_s3, load_cache, new_run_id, read_metrics, read_run_info,
                               write_metrics, write_run_info)
 from common.s3 import S3_DIR, connect
-from common.search_providers import PROVIDERS, check_provider, resolve_provider
+from common.search_providers import PROVIDERS, STATUTS, check_provider, resolve_provider
 from llm import tracage
 from llm.classification import DEFAULT_NOMENCLATURE, classify_with_llm, load_examples, load_nomenclature
 from llm.prompt import ETIQUETTE, SOURCES, Prompt, charger
@@ -117,6 +125,8 @@ RUN_OPTIONS = {"col_label": "MAG_DEP", "col_city": "COM_DEP", "nomenclature": DE
                "prompt_source": "langfuse", "prompt_label": ETIQUETTE, "prompt_version": None}
 
 EXIT_INCOMPLETE = 3  # code retour de --fail-if-incomplete (1 : erreur, 2 : mauvaise option, par argparse)
+ARRET_RECHERCHE = 5  # couples abandonnés d'affilée (recherche web indisponible) qui arrêtent la passe LLM
+NON_TRAITE = "Non traité : passe LLM arrêtée (recherche web indisponible)"  # colonne error des lignes non lancées
 
 
 # --------------------------------------------------------------------------------------
@@ -191,10 +201,47 @@ def duration(seconds: float) -> str:
     return f"{seconds // 3600} h {seconds % 3600 // 60:02d}"
 
 
+class Disjoncteur:
+    """Arrête la passe LLM quand le fournisseur de recherche ne répond plus.
+
+    Chaque résultat est noté dans le thread de son worker (noter), avant qu'il ne prenne le couple
+    suivant : une fois le disjoncteur ouvert, aucun couple ne démarre plus (avec --workers 1, l'arrêt est
+    exact ; sinon, les couples déjà en cours finissent). Règles :
+      - couple abandonné (search_unavailable), même après une recherche réussie : compteur + 1 ;
+        `seuil` couples d'affilée ouvrent le disjoncteur ;
+      - erreur définitive (crédits, clé, autre 4xx, bogue) : ouverture immédiate ;
+      - couple codé après une recherche réussie : compteur remis à 0 ;
+      - couple sans recherche, ou en erreur du modèle : compteur inchangé.
+    """
+
+    def __init__(self, seuil: int):
+        self.seuil = seuil
+        self.ouvert = threading.Event()
+        self.motif: str | None = None  # dernière erreur, à l'ouverture
+        self.definitive = False
+        self._suite = 0
+        self._verrou = threading.Lock()
+
+    def noter(self, result: dict) -> None:
+        with self._verrou:
+            panne = result.get("search_unavailable")
+            if panne:
+                self._suite += 1
+                if not self.ouvert.is_set() and (panne == "definitive" or self._suite >= self.seuil):
+                    self.definitive = panne == "definitive"
+                    self.motif = (result.get("error") if self.definitive else
+                                  f"{self._suite} couples abandonnés d'affilée ; dernière erreur : {result.get('error')}")
+                    self.ouvert.set()
+            elif not result.get("error") and any(not s.get("erreur") for s in result.get("searches") or []):
+                self._suite = 0
+
+
 def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, websearch=True, exemples=None, force_search=True,
                  max_searches=MAX_SEARCHES, max_results=MAX_RESULTS, prompt: Prompt | None = None,
-                 run_id: str | None = None) -> dict[tuple[str, str], dict]:
-    """Classe les couples (libellé, commune) avec le LLM. Renvoie {clé: résultat} (échecs inclus).
+                 run_id: str | None = None) -> tuple[dict[tuple[str, str], dict], str | None, set[tuple[str, str]]]:
+    """Classe les couples (libellé, commune) avec le LLM. Renvoie ({clé: résultat} (échecs inclus), arrêt,
+    non lancés) : arrêt vaut None, ou le motif si la passe s'est arrêtée sur une panne de la recherche
+    (Disjoncteur) ; non lancés = les couples que cet arrêt a empêchés de démarrer (sans résultat).
 
     Chaque succès est confié à run_cache (JSONL local, et checkpoint Parquet tous les 100).
     Affichage en direct : une ligne par résultat, et une ligne de suivi au moins toutes les
@@ -202,12 +249,25 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
     """
     HEARTBEAT = 30
     results: dict[tuple[str, str], dict] = {}
-    n_errors = 0
+    n_errors = n_abandons = 0
     t0 = last_log = time.monotonic()
+    disjoncteur = Disjoncteur(ARRET_RECHERCHE)
+    annonce = False
+    sautes: set[tuple[str, str]] = set()  # couples non lancés : disjoncteur ouvert
+
+    def tache(label: str, city: str) -> dict | None:
+        """Un couple, dans un worker ; None (rien d'appelé) si le disjoncteur est ouvert."""
+        if disjoncteur.ouvert.is_set():
+            return None
+        # nom relu à l'appel (classify_with_llm peut être remplacé, voir CLAUDE.md)
+        result = classify_with_llm(label, city, nomenclature, provider, websearch=websearch, exemples=exemples,
+                                   force_search=force_search, max_searches=max_searches, max_results=max_results,
+                                   prompt=prompt, run_id=run_id)
+        disjoncteur.noter(result)
+        return result
+
     executor = ThreadPoolExecutor(max_workers=workers)
-    futures = {executor.submit(classify_with_llm, label, city, nomenclature, provider, websearch=websearch,
-                               exemples=exemples, force_search=force_search, max_searches=max_searches,
-                               max_results=max_results, prompt=prompt, run_id=run_id): (label, city) for label, city in keys}
+    futures = {executor.submit(tache, label, city): (label, city) for label, city in keys}
     pending = set(futures)
     try:
         while pending:
@@ -215,30 +275,50 @@ def run_llm_pass(keys, run_cache: RunCache, nomenclature, provider, workers, web
             for future in finished:
                 key = futures[future]
                 result = future.result()  # classify_with_llm ne lève pas d'exception
+                if result is None:  # pas lancé : passe arrêtée, la ligne reste en attente
+                    sautes.add(key)
+                    continue
                 result["provider"] = provider if websearch else "none"
                 results[key] = result
                 if result["error"]:
                     n_errors += 1
+                    n_abandons += bool(result.get("search_unavailable"))
                 else:
                     run_cache.add(key, result)
                 status = (f"{result['code']} ({result.get('confidence') or '?'})" if result["code"]
                           else f"ERREUR ({result['error']})")
                 web = f"{len(result['searches'])} recherche(s)" if result["searches"] else "sans recherche"
                 log(f"[LLM {len(results)}/{len(keys)}] {key[0]!r} ({key[1]!r}) -> {status} ; {web} ; {duration(result['duration_s'])}")
+            if disjoncteur.ouvert.is_set() and not annonce:
+                annonce = True
+                log(f"\nRECHERCHE WEB INDISPONIBLE ({provider}) : {disjoncteur.motif}\n"
+                    "  Passe LLM arrêtée : aucun nouveau couple ne démarre, ceux en cours finissent.")
             now = time.monotonic()
             if pending and now - last_log >= HEARTBEAT:
                 elapsed = now - t0
                 eta = f", fin estimée dans ~{duration(elapsed / len(results) * len(pending))}" if results else ""
+                abandons = f" (dont {n_abandons} recherche web indisponible)" if n_abandons else ""
                 log(f"  … {len(results)}/{len(keys)} terminés, {min(len(pending), workers)} en cours, "
-                    f"{n_errors} erreur(s), {duration(elapsed)} écoulées{eta}")
+                    f"{n_errors} erreur(s){abandons}, {duration(elapsed)} écoulées{eta}")
                 last_log = now
     except KeyboardInterrupt:
         log("\nInterruption : les résultats déjà obtenus sont conservés (reprise possible).")
     finally:  # sur toute erreur, aucun appel encore en file ne part en arrière-plan
+        arrete = disjoncteur.ouvert.is_set()  # avant vider() : un couple fini après une interruption ne compte pas
         executor.shutdown(wait=False, cancel_futures=True)
         tracage.vider()  # traces en attente envoyées à Langfuse
-    log(f"  passe LLM terminée : {len(results)} résultats, {n_errors} erreur(s), {duration(time.monotonic() - t0)}")
-    return results
+    abandons = f" (dont {n_abandons} recherche web indisponible)" if n_abandons else ""
+    log(f"  passe LLM terminée : {len(results)} résultats, {n_errors} erreur(s){abandons}, "
+        f"{duration(time.monotonic() - t0)}")
+    if not arrete:
+        return results, None, set()
+    if disjoncteur.definitive:
+        conseil = "erreur définitive : vérifier les crédits et la clé du fournisseur (SERPER_API_KEY pour Serper)"
+    else:
+        conseil = f"panne passagère{' ; état du service : ' + STATUTS[provider] if provider in STATUTS else ''}"
+    log(f"  passe LLM arrêtée (recherche web indisponible, {conseil}) : "
+        f"{len(sautes)} couple(s) non lancé(s), resté(s) en attente")
+    return results, disjoncteur.motif, sautes
 
 
 # --------------------------------------------------------------------------------------
@@ -292,13 +372,14 @@ def build_output_values(regex: dict, llm: dict | None, nomenclature: dict[str, s
 # Consommation du run (metrics.json)
 # --------------------------------------------------------------------------------------
 def build_metrics(previous: dict | None, run_id: str, model: str, workers: int, started_at: str, ended_at: str,
-                  wall_s: float, new_results: dict, all_results: dict) -> dict:
+                  wall_s: float, new_results: dict, all_results: dict, arret: str | None = None) -> dict:
     """Contenu de metrics.json : un dictionnaire plat.
 
     Les compteurs (temps réel, couples, appels, recherches, tokens) portent sur les appels de cette
     session (new_results, erreurs comprises), ajoutés à ceux des sessions précédentes (previous, None
     pour la 1re). Les statistiques par couple portent sur tous les couples codés par le LLM
-    (all_results, cache compris) qui ont des mesures.
+    (all_results, cache compris) qui ont des mesures. `arret` : motif de l'arrêt de la passe sur une
+    panne de la recherche (search_stops, last_search_stop), None sinon.
     """
     prev = previous or {}
     attempts = list(new_results.values())
@@ -317,6 +398,9 @@ def build_metrics(previous: dict | None, run_id: str, model: str, workers: int, 
         "llm_wall_s": round(add("llm_wall_s", wall_s), 1),
         "couples_called": add("couples_called", len(attempts)),
         "couples_error": add("couples_error", sum(1 for r in attempts if r["error"])),
+        "couples_search_unavailable": add("couples_search_unavailable", sum(1 for r in attempts if r.get("search_unavailable"))),
+        "search_stops": add("search_stops", 1 if arret else 0),
+        "last_search_stop": f"{ended_at} {arret}" if arret else prev.get("last_search_stop"),
         "model_calls": add("model_calls", session_sum("calls")),
         "searches": add("searches", len(searches)),
         "search_credits": add("search_credits", sum(s.get("credits") or 0 for s in searches)),
@@ -529,6 +613,8 @@ def main() -> int:
     # 4. Passe LLM ; les lignes du cache local pas encore exportées partent au prochain checkpoint
     llm_results = dict(cache)
     new_results: dict = {}
+    arret = None  # motif, si la passe LLM s'arrête sur une panne de la recherche
+    non_lances: set = set()  # couples que cet arrêt a empêchés de démarrer
     run_cache = RunCache(con, run_dir, local_cache, buffer=not_exported)
     try:
         if will_call:
@@ -541,10 +627,10 @@ def main() -> int:
                 f"un suivi s'affiche au moins toutes les 30 s")
             log(f"  {tracage.demarrer()}")
             started_at, t_pass = datetime.now(timezone.utc).isoformat(timespec="seconds"), time.monotonic()
-            new_results = run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
-                                       websearch=websearch, exemples=exemples, force_search=force_search,
-                                       max_searches=params["max_searches"], max_results=params["max_results"],
-                                       prompt=prompt, run_id=run_id)
+            new_results, arret, non_lances = run_llm_pass(to_call, run_cache, nomenclature, provider, max(args.workers, 1),
+                                              websearch=websearch, exemples=exemples, force_search=force_search,
+                                              max_searches=params["max_searches"], max_results=params["max_results"],
+                                              prompt=prompt, run_id=run_id)
             wall_s = time.monotonic() - t_pass
             llm_results.update(new_results)
     finally:
@@ -559,6 +645,8 @@ def main() -> int:
             continue
         llm = None if regex["statut"] == "code" else llm_results.get((label, city))
         values = build_output_values(regex, llm, nomenclature)
+        if values["method"] == "pending" and (label, city) in non_lances:
+            values["error"] = NON_TRAITE
         added_rows.append({c: "" if values[c] is None else str(values[c]) for c in ADDED_COLUMNS})
     # Cohérence : libellés équivalents (SAS, pluriel, article…) mais codes différents
     codes = [v["code"] for v in added_rows]
@@ -588,14 +676,15 @@ def main() -> int:
     # 5 bis. Consommation (temps, tokens), cumulée sur les sessions du run, dans metrics.json
     if will_call:
         ended_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        session = build_metrics(None, run_id, model, args.workers, started_at, ended_at, wall_s, new_results, new_results)
+        session = build_metrics(None, run_id, model, args.workers, started_at, ended_at, wall_s, new_results, new_results,
+                                arret)
         print(f"  consommation de la session : {session['couples_called']} couple(s), {session['model_calls']} appel(s) "
               f"au modèle, {session['total_tokens']} tokens (prompt {session['prompt_tokens']}, réponse "
               f"{session['completion_tokens']}), durée médiane {session['duration_median_s']} s par couple, "
               f"{session['couples_per_min']} couples/min", file=sys.stderr)
         try:
             path = write_metrics(con, run_dir, build_metrics(read_metrics(con, run_dir), run_id, model, args.workers,
-                                                             started_at, ended_at, wall_s, new_results, llm_results))
+                                                             started_at, ended_at, wall_s, new_results, llm_results, arret))
             print(f"  consommation du run (toutes sessions) : {path}", file=sys.stderr)
         except Exception as e:  # S3 injoignable… : la consommation par couple reste dans la sortie
             log(f"  ATTENTION : metrics.json non écrit ({type(e).__name__}: {e})")
@@ -603,7 +692,9 @@ def main() -> int:
     # 6. Fin du run : complet -> le cache fait doublon avec la sortie et est supprimé ; sinon il est gardé
     n_pending, n_error = method_counts["pending"], method_counts["error"]
     if n_pending or n_error:
-        log(f"\nRun incomplet ({n_pending} ligne(s) en attente, {n_error} en erreur) : cache gardé.\n"
+        cause = (f"\n  Passe LLM arrêtée : recherche web indisponible ({arret}). Les lignes en erreur « Recherche web "
+                 f"indisponible » et celles en attente « Non traité » seront faites à la reprise." if arret else "")
+        log(f"\nRun incomplet ({n_pending} ligne(s) en attente, {n_error} en erreur) : cache gardé.{cause}\n"
             f"  Pour reprendre : {resume_cmd}")
         return EXIT_INCOMPLETE if args.fail_if_incomplete else 0
     n_written = con.execute("SELECT count(*) FROM read_parquet(?)", [output]).fetchone()[0]

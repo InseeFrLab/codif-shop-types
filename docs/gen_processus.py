@@ -190,7 +190,8 @@ l5, t5 = llm_step("L5", "Prompt", LVIOLET,
                   "Le prompt, versionné dans Langfuse (version fixée à la création du run), donne au modèle la nomenclature et ses exemples annotés, le libellé et la commune. Il demande un code, une justification et une confiance (haute, moyenne, basse) ; 99 si l'enseigne n'est que probable. Chaque couple laisse une trace dans Langfuse : messages, recherches, réponse.", nxt(l2, t2))
 l6 = box("L6", "Modèle llm.lab", X_LLM, nxt(l5, t5), VIOLET, w=230)
 l7 = box("L7", "Recherche web", X_LLM + W_LLM - 220, l6["y"], BLUE, w=220)
-t6 = ann("aL6", "Par défaut, une première recherche web (SearXNG ou Serper) est imposée au modèle ; avec --no-force-search, il décide seul s'il cherche. Il choisit combien de résultats lire (5 par défaut, jusqu'à 10 si les premiers ne suffisent pas). Si ce qu'il a lu ne permet pas de conclure, il peut chercher à nouveau, avec une autre requête ou plus de résultats : 3 recherches au plus par défaut (--max-searches, --max-results).",
+t6 = ann("aL6", "Par défaut, une première recherche web (SearXNG ou Serper) est imposée au modèle ; avec --no-force-search, il décide seul s'il cherche. Il choisit combien de résultats lire (5 par défaut, jusqu'à 10 si les premiers ne suffisent pas). Si ce qu'il a lu ne permet pas de conclure, il peut chercher à nouveau, avec une autre requête ou plus de résultats : 3 recherches au plus par défaut (--max-searches, --max-results).\n"
+         "Si la recherche reste indisponible (même après 2 nouvelles tentatives, aucune pour une erreur définitive comme des crédits épuisés), le couple est abandonné, sans code : ligne en erreur, refaite à la reprise. Après 5 abandons d'affilée, ou dès une erreur définitive, la passe s'arrête ; le reste attend la reprise.",
          X_LLM + ANN_DX, bottom(l6) + G, 38)
 l8, t8 = llm_step("L8", "Vérification du code", LVIOLET,
                   "Le code proposé doit exister dans la nomenclature. Sinon la ligne est marquée en erreur et sera retentée à la reprise. La confiance va dans la colonne llm_confidence : les lignes « basse » sont à relire.",
@@ -310,7 +311,8 @@ for j, (name, w, added) in enumerate(cols):
     x += w
 table_bottom = ty + CELL_H * (len(rows) + 1)
 atab = ann("aTAB", "Lignes 1 à 5 : extraits réels de fichiers codés ; la colonne llm_confidence des lignes 3 à 5 est illustrative (extraits antérieurs à ce champ). Lignes 6 à 8 (en gris) : exemples fictifs d'une ligne reprise d'un run précédent avec --cache, d'un libellé qui n'est pas un magasin (codé 99) et d'une ligne pas encore traitée.\n"
-    "« method » dit qui a posé le code : regex, llm, error (échec du LLM, retenté à la reprise) ou pending (pas encore traité, par exemple avec --limit ou --no-llm).\n"
+    "« method » dit qui a posé le code : regex, llm, error (pas de code : échec du LLM, ou recherche web restée indisponible ; ligne refaite à la reprise) "
+    "ou pending (pas encore traité, par exemple avec --limit, --no-llm, ou après l'arrêt de la passe LLM sur une panne de la recherche web).\n"
     "« cache_source » : vide pour les lignes codées par ce run. Ligne 6, le couple était déjà codé dans la sortie d'un run précédent donnée à --cache : la prédiction est reprise telle quelle, "
     "sans regex ni LLM (method, justification, recherches… sont ceux du run d'origine), et cache_source donne la sortie du run qui l'a produite (l'origine, même si elle a été reprise plusieurs fois).\n"
     "« regex_rules » donne les règles regex qui ont décidé, au format code-numéro-tier : 112-01A = 1re règle du code 112, "

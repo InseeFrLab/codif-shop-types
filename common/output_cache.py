@@ -18,6 +18,9 @@ FILTRES
     websearch_only  ne reprend que les réponses du LLM qui ont fait une recherche web
                     (llm_websearch = true) ; sans effet sur les lignes regex.
     Une ligne dont le code n'existe pas dans la nomenclature du run est écartée.
+    Une réponse du LLM faite alors qu'une recherche web avait échoué (trace_json contient la clé
+    "erreur" : sorties écrites avant que run.py n'abandonne ces couples, par exemple pendant une panne
+    de Serper) est toujours écartée, quels que soient les filtres : le couple repart au LLM.
 
 PLUS RÉCENTE D'ABORD : si un couple est dans plusieurs fichiers, la prédiction la plus récente gagne.
     Date d'une prédiction : celle du run de son fichier d'origine (ci-dessus), lue dans le nom du
@@ -149,8 +152,13 @@ def load(con, files: list[str], keys: list[tuple[str, str]], col_label: str, col
         FROM read_parquet(?, union_by_name = true, filename = true) c
         JOIN _rang r ON c.filename = r.filename
         JOIN _cles k ON {label_key} = k.label AND {city_key} = k.city"""
+    # réponse dégradée : recherche web en échec (clé "erreur" de trace_json ; un "erreur" cité dans un extrait est
+    # échappé en \"erreur\" et ne compte pas)
+    degraded = ("""c.method = 'llm' AND coalesce(CAST(c.trace_json AS VARCHAR) LIKE '%"erreur":%', false)"""
+                if "trace_json" in available else "false")
+    base = "WHERE list_contains(?, CAST(c.method AS VARCHAR)) AND coalesce(CAST(c.code AS VARCHAR), '') <> ''"
     where = f"""
-        WHERE list_contains(?, CAST(c.method AS VARCHAR)) AND coalesce(CAST(c.code AS VARCHAR), '') <> '' {websearch}"""
+        {base} {websearch} AND NOT ({degraded})"""
     codes, wanted = list(nomenclature), list(methods)
     known = "list_contains(?, CAST(c.code AS VARCHAR))"
     try:
@@ -171,6 +179,8 @@ def load(con, files: list[str], keys: list[tuple[str, str]], col_label: str, col
         """, [files, wanted, codes])
         names = [d[0] for d in cur.description]
         rows = [dict(zip(names, r)) for r in cur.fetchall()]
+        degraded_keys = set(con.execute(f"SELECT DISTINCT k.label, k.city {source} {base} AND {degraded}",
+                                        [files, wanted]).fetchall())
     finally:
         for table in ("_rang", "_cles", "_origines"):
             con.execute(f"DROP TABLE IF EXISTS {table}")
@@ -184,4 +194,8 @@ def load(con, files: list[str], keys: list[tuple[str, str]], col_label: str, col
         found[(row["__label"], row["__city"])] = values
     if n_unknown:
         log(f"  cache : {n_unknown} couple(s) dont une prédiction a un code absent de la nomenclature (prédiction écartée)")
+    n_degraded = len(degraded_keys - set(found))
+    if n_degraded:
+        log(f"  cache : {n_degraded} couple(s) dont la réponse du LLM a été faite malgré une recherche web en échec "
+            "(réponse écartée : ils repartent au LLM)")
     return found

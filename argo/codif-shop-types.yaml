@@ -67,7 +67,7 @@ spec:
         description: "Numéro de version Langfuse du prompt (prend le pas sur l'étiquette). Vide = l'étiquette"
         value: ""
       - name: tests
-        description: "reel : tous les tests, environ 5 magasins envoyés au LLM et 6 à 16 recherches Serper. reseau : tests gratuits seulement"
+        description: "reel : tous les tests, environ 5 magasins envoyés au LLM et 6 à 16 recherches Serper sans panne (chaque nouvelle tentative compte en plus, plafond 20). reseau : tests gratuits seulement"
         value: reel
         enum: [reel, reseau]
       - name: git-branch
@@ -206,12 +206,15 @@ spec:
     - name: llm
       inputs:
         parameters: [{name: commit}, {name: run_id}]
-      # --fail-if-incomplete fait échouer l'étape s'il reste des lignes en erreur ; la tentative suivante
-      # reprend le run là où il en est. Si tout échoue, la sortie existe quand même, avec ces lignes en erreur.
+      # --fail-if-incomplete fait échouer l'étape s'il reste des lignes en erreur ou en attente ; la tentative
+      # suivante reprend le run là où il en est. C'est aussi ce qui couvre une panne du fournisseur de recherche :
+      # la passe LLM s'arrête (lignes « Recherche web indisponible » ou « Non traité »), et les relances, après 5,
+      # 10, 20 puis 40 min (~1 h 15 en tout), la reprennent une fois le service rétabli. Ce budget de relances est
+      # partagé avec les erreurs ordinaires du LLM. Si tout échoue, la sortie existe quand même, avec ces lignes.
       retryStrategy:
-        limit: "3"
+        limit: "4"
         retryPolicy: Always
-        backoff: {duration: 2m, factor: "2"}
+        backoff: {duration: 5m, factor: "2"}
       container:
         image: *image
         command: *shell
