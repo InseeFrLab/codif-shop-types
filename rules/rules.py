@@ -131,7 +131,6 @@ add("422", W(r"CAFETERIA (?:D )?(?:ENTREPRISE|TRAVAIL)", r"CANTINE (?:SCOLAIRE|T
              r"RESTAURANT (?:D )?(?:ENTREPRISE|TRAVAIL)", r"RESTO (?:D )?ENTREPRISE"), 0,
     ref="Cafétéria entreprise/travail, Cantine scolaire/travail/Entreprise, Restaurant d'entreprise/travail, Resto entreprise")
 add("659", W(r"RESTOS? DU COEUR"), 0, ref="Resto du Coeur")
-add("411", X("LA BOUCHERIE"), 0, ref="La Boucherie (restaurant dans la liste annotée)")
 add("412", W(r"(?:LE )?KIOSQUES? A PIZZAS?", "PIZZERIA A EMPORTER", "RESTAURANT RAPIDE", "RESTAURATION RAPIDE", r"SNACK(?: ?[ -])?BAR"), 0, ref="Le Kiosque à Pizzas, Pizzeria à emporter, Restaurant rapide, Snack Bar")
 add("422", W(r"CANTINE (?:HOPITAL|CHU|CLINIQUE)"), 0, "B", ref="ext.")
 add("659", W("CLINIQUE VETO"), 0, "B", ref="ext. (analogie Clinique vétérinaire)")
@@ -355,7 +354,8 @@ add("329", W("DISTRIBUTEUR AUTOMATIQUE"), 1, "B", ref="ext.")
 add("411", W("BUFFALO GRILL", "COURTEPAILLE", r"CREPERIES?", "HIPPOPOTAMUS", "LA PATATERIE", "LEON DE BRUXELLES", "PIZZA DEL ARTE", "PIZZERIAS?",
              r"JAPONN?AIS", "AUTOGRILL", "RESTAURANT ASIATIQUE", "RESTAURANT CHINOIS", "RESTAURANT JAPONAIS", "RESTO ITALIEN", "RESTAURANT TRADITION"),
     ref="Buffalo Grill, Courtepaille, Crêperie, Hippopotamus, La Pataterie, Léon de Bruxelles, Pizza Del Arte, Pizzeria, Japonais, Restaurant asiatique/chinois/japonais...")
-add("411", X(r"LA BOUCHERIE"), ref="La Boucherie")
+add("411", X(r"LA BOUCHERIE"), ref="La Boucherie ; même niveau que Boucherie (129) : ambigu, laissé au LLM, qui tranche avec la commune "
+    "(restaurant La Boucherie ou boucher) (décision utilisateur)")
 add("411", W("RESTAURANTS?", "RESTO", "BRASSERIE"), ref="Restaurant, Resto, Brasserie (en conflit avec un autre mot spécifique -> ambigu)")
 
 # --- 412 Restauration rapide
@@ -551,13 +551,15 @@ add("651", X("BOLT", "TBM"), 1, "B", ref="ext. (analogie Uber)")
 add("652", W("SAUR", "SUEZ", "PLENITUDE", "TOTAL ELECTRIQUE", "CCAS"), 1, "B", ref="ext. (analogie Véolia, Edf, Engie, Mairie)")
 add("652", X("ANTS", "DGFP", "ENI"), 1, "B", ref="ext. (analogie Impôts, Edf)")
 add("653", W("GENERALI", "PREDICA", "QONTO"), 1, "B", ref="ext. (analogie Axa, Crédit Agricole)")
-add("659", W("PAYBYPHONE", "FLOWBIRD", r"HELLO ?ASSO", "PAROISSE", "PRESBYTERE", "AIRBNB", r"BOOKING(?: COM)?", "SELECTOUR"), 1, "B",
-    ref="ext. (analogie Parking, Eglise, Association, Agence de voyage)")
+add("659", W("PAYBYPHONE", "FLOWBIRD", r"HELLO ?ASSO", "PAROISSE", "PRESBYTERE", r"AIR ?B ?N ?B", "ARIBNB", r"BOOKING(?: COM)?", "SELECTOUR"), 1, "B",
+    ref="ext. (analogie Parking, Eglise, Association, Agence de voyage ; Air BnB, Air B N B, Aribnb = Airbnb : décision utilisateur)")
 add("659", X("ROTARY"), 1, "B", ref="ext. (association)")
 
 
 # --- Libellés fréquents confirmés avec l'utilisateur
 add("99", X("SEPA", "SEPA FAST", "SEPAFAST"), 0, ref="virement SEPA, pas une enseigne -> 99 (décision utilisateur)")
+add("31", X("INTERNET", "SUR INTERNET", "PAR INTERNET", r"SITES? INTERNET", r"ACHATS? (?:SUR |PAR )?INTERNET", r"(?:ACHATS? |VENTE )?EN LIGNE"), 0,
+    ref="achat en ligne sans nom de site -> 31 Commerce sur internet (décision utilisateur ; Site internet annoté juste en 31)")
 add("314", W("TOO GOOD TO GO"), 1, "B", ref="ext. (application de vente en ligne spécialisée ; analogie Bofrost, Valrhona)")
 add("322", W(r"MARCHE (?:AUX?|DE|DES|DU) LEGUMES?"), 1, "B", ref="ext. (analogie Marché primeur(s))")
 add("651", W(r"MARTINIQUE TRANSPORTS?"), 1, "B", ref="ext. (autorité de transport en commun ; analogie Ratp, Transport en commun)")
@@ -569,7 +571,8 @@ add("211", W("DISTRICENTER"), 1, "B", ref="ext. (magasin généraliste : meubles
 add("121", X(r"ANGE(?: ET DELICES| LE CRES)?"), 1, "B", ref="ext. (Boulangerie Ange ; analogie Paul, Boulangerie)")
 add("121", W(r"AUX MERVEILLEUX(?: DE FRED)?"), 1, "B", ref="ext. (pâtisserie ; analogie Jeff de Bruges, Leonidas)")
 add("212", W(r"MAXI ?BAZAR"), 1, "B", ref="ext. (analogie Bazar, Gifi)")
-add("412", W(r"CLASS ?CROUTE", r"QUICK ANTILLES?", "COJEAN", r"O ?TACOS", "FIVE GUYS"), 1, "B", ref="ext. (analogie Subway, Quick, Burger King)")
+add("412", W(r"CLASS ?CROUTE", r"QUICK ANTILLES?", "COJEAN", r"(?:O|AU) ?TACOS", "FIVE GUYS"), 1, "B",
+    ref="ext. (analogie Subway, Quick, Burger King ; Au Tacos = O'Tacos écrit comme il se prononce : décision utilisateur)")
 add("222", W("TOM ET CO", "MEDOR ET COMPAGNIE", "TERRANIMO"), 1, "B", ref="ext. (animaleries en grande surface spécialisée ; analogie Maxi Zoo, Animalis, Zoo Passion en 222)")
 add("222", W("TOUT FAIRE MATERIAUX", "PROLIANS"), 1, "B", ref="ext. (négoce de matériaux ; analogie Point P, Gedimat)")
 add("212", W("EASY CASH"), 1, "B", ref="ext. (achat-vente d'occasion ; analogie Dépôt vente, Emmaüs)")
@@ -610,6 +613,20 @@ add("322", r"\b(?:BOULANGER(?:IE)?|BOUCHER(?:IE)?|CHARCUT(?:IER|ERIE)|POISSONN?(
 add("411", W("BISTRO REGENT"), 0, "B", ref="ext. (chaîne de restaurants ; prime sur BISTRO = 413)")
 add("622", W("PINDER"), 1, "B", ref="ext. (Cirque Pinder ; analogie Cirque)")
 add("314", W(r"MISTER ?AUTO", "AUTODOC"), 1, "B", ref="ext. (sites de pièces auto en ligne ; analogie Wanimo.com, La Redoute)")
+# Libellés exacts : le mot FRESH seul est courant (Hello Fresh, Freshmile, Fresh noodles…)
+add("112", X("FRESH", "FRESH AU SERVICE DU GOUT", "FRESH LEGUMES ET VIANDES"), 1, "B",
+    ref="ext. (Fresh, enseigne concurrente de Grand Frais ; analogie Grand Frais) (décision utilisateur)")
+add("319", W("PATREON"), 1, "B",
+    ref="ext. (plateforme d'abonnement à des créateurs : autre type de site ; analogie Netflix, Spotify) (décision utilisateur)")
+add("314", W(r"VISTA ?PRINT"), 1, "B",
+    ref="ext. (impression personnalisée en ligne : e-commerce spécialisé ; analogie La Redoute, Wanimo.com) (décision utilisateur)")
+add("314", W(r"HELLO ?FRESH", r"MELLO ?FRESH"), 1, "B",
+    ref="ext. (ingrédients et recettes livrés à domicile : e-commerce alimentaire spécialisé ; analogie Bofrost, Locavor ; "
+        "Mello Fresh = faute de frappe) (décision utilisateur)")
+add("319", W(r"GOOGLE ?PLAY", "PLAY STORE", r"APP ?STORE"), 1, "B",
+    ref="ext. (boutiques d'applications et de contenus numériques, Google et Apple : autre type de site ; analogie Playstation Store, "
+        "Netflix) (décision utilisateur)")
+add("412", W("TACOS"), 1, "B", ref="ext. (tacos français, restauration rapide ; analogie Kebab, O'Tacos) (décision utilisateur)")
 
 
 # --------------------------------------------------------------------------------------
