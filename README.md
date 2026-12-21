@@ -326,11 +326,33 @@ un chemin.
   relancer l'application.
 
 Un premier jeu d'annotations humaines (300 lignes tirées au hasard, annotées du 4 au 8 décembre 2026)
-est sur le S3 : `$S3/runs/run_04122026_1512_18_8d88/annotations/`. Ses résultats sont présentés dans
-la méthodologie (section « Résultats de l'annotation humaine ») ; ils sont un peu périmés, car le
-prompt et la boucle de recherche web ont changé depuis.
+est sur le S3 : `$S3/runs/run_04122026_1512_18_8d88/annotations/`. La méthodologie (section
+« Résultats de l'annotation humaine ») donne les résultats du pipeline actuel sur cet échantillon,
+et les limites de cette annotation, qui en font des ordres de grandeur.
 
 Les raccourcis clavier et les conventions de verdict sont dans l'aide de l'application (touche `?`).
+
+## Évaluer un run sur l'échantillon annoté : `evaluate/rapport.qmd`
+
+Pour mesurer un nouveau run sans réannoter, il faut d'abord recoder le même échantillon que le jeu
+d'annotations ci-dessus : son chemin est l'`input` du `run.json` du run annoté. Ensuite, renseigner
+l'identifiant du nouveau run en haut de `evaluate/rapport.qmd` (`RUN_ID`, et `RUNS_DIR` pour un run
+local), puis :
+
+```bash
+quarto render evaluate/rapport.qmd    # -> evaluate/rapport.html (un seul fichier, jamais versionné)
+```
+
+Le rapport joint la sortie du run à l'annotation sur `ID`. Il donne :
+
+- l'accuracy, avec et sans les lignes « doute » : code exact, niveaux 1 et 2, par méthode et par
+  confiance du LLM ;
+- la distribution des codes annotés et prédits : graphiques, plus gros écarts et
+  confusions fréquentes ;
+- un tirage d'erreurs présentées en cartes (`N_ERREURS`, `GRAINE`).
+
+Il tourne avec le Python du système (pas `uv run`), qui a déjà Jupyter, pandas et matplotlib. Il
+ne fait que lire le S3. Sans modification, il évalue le run annoté lui-même : cela sert de contrôle.
 
 ## Autres commandes
 

@@ -142,9 +142,9 @@ et les colonnes de tokens sont des entiers, les durées sont des réels, et les 
 ### Les regex d'abord, le LLM pour le reste {#sec-regex-dabord}
 
 Les regex sont gratuites, déterministes et faciles à relire. Elles codent environ un tiers des
-lignes. Sur l'échantillon annoté par un humain, elles ne se trompent pas moins souvent que le LLM
-dans l'ensemble, mais les règles tirées de la liste annotée (tier A) se trompent rarement, et une
-erreur de règle se corrige une fois pour toutes (@sec-resultats-annotation). Le LLM, payant et non
+lignes. Sur l'échantillon annoté par un humain, elles se trompent rarement, nettement moins
+souvent que le LLM, et une erreur de règle se corrige une fois pour toutes
+(@sec-resultats-annotation). Le LLM, payant et non
 reproductible, ne reçoit donc que ce que les regex ne savent pas coder sans risque.
 
 ### Comment sont écrites les règles {#sec-regles}
@@ -866,77 +866,148 @@ GitHub régénère le schéma, produit la page et la publie sur GitHub Pages.
 
 ## Évaluation et limites {#sec-evaluation}
 
+### La configuration évaluée {#sec-configuration}
+
+Les résultats de la section suivante mesurent le pipeline dans sa configuration par défaut, issue
+des choix suivants :
+
+- **Les regex d'abord.** Les règles (tiers A et B) codent environ un tiers des lignes ; le reste
+  part au LLM (@sec-regex-dabord).
+- **Une nomenclature avec exemples.** Chaque code est accompagné d'au plus 10 libellés annotés, qui
+  portent les conventions de codage (@sec-exemples).
+- **Le modèle.** qwen3-8-27b, servi par llm.lab, avec un prompt versionné dans Langfuse
+  (@sec-langfuse). Le programme n'envoie aucun réglage du raisonnement : le modèle se comporte comme
+  le serveur le prévoit par défaut.
+- **Une recherche web obligatoire.** Le premier appel au modèle impose une recherche
+  (`tool_choice="required"`), faite avec Serper, donc sur Google, en France et en français
+  (@sec-recherche-obligatoire, @sec-fournisseurs). La requête est le nom exact de l'enseigne suivi
+  de la commune, sans mot ajouté.
+- **5 résultats, puis jusqu'à 3 recherches et 10 résultats.** Une recherche rend par défaut les 5
+  premiers résultats de Google. S'ils ne suffisent pas, le modèle peut relancer, dans la limite de
+  3 recherches par libellé : avec une variante de la requête, ou avec la même requête et plus de
+  résultats, jusqu'à 10 (la première page de Google, pour 1 crédit) (@sec-function-calling).
+- **S'abstenir plutôt que deviner.** Le modèle répond `99`, ou un code de regroupement, quand il ne
+  peut pas trancher, et il déclare sa confiance (@sec-abstention).
+- **Une réponse par couple (libellé, commune).** Chaque couple distinct n'est envoyé qu'une fois au
+  LLM (@sec-couple), et 4 appels partent en parallèle (@sec-parallelisme).
+- **Les pannes de la recherche web.** Le modèle ne répond jamais sans les résultats qu'il a
+  demandés. Une recherche en panne passagère est retentée deux fois, après 2 s puis 10 s ; si elle
+  échoue encore, le couple est abandonné sans code. Après 5 couples abandonnés d'affilée, ou dès une
+  erreur définitive (crédits épuisés, clé refusée), la passe LLM s'arrête ; le run se reprend
+  ensuite sans repayer ce qui est fait (@sec-panne-recherche).
+- **Le cache.** Chaque run a son propre cache, en local et sur le S3, pour reprendre après un
+  crash sans repayer les appels. Il n'est jamais partagé entre runs et il est supprimé quand le run
+  est complet (@sec-cache). La réutilisation des prédictions d'autres runs est explicite
+  (`--cache`) : par défaut, seules les réponses du LLM sont reprises, la plus récente l'emporte, et
+  une réponse faite malgré une recherche en échec n'est jamais reprise (@sec-cache-sorties).
+
 ### Résultats de l'annotation humaine {#sec-resultats-annotation}
 
 Le jeu d'annotations est un tirage aléatoire de 300 lignes (@sec-echantillonnage) du fichier
-transmis par l'équipe métier BdF (`liste_magasins_a_coder`). Ces lignes ont été codées par le
-pipeline (qwen3-8-27b, recherche web Serper obligatoire, nomenclature avec exemples annotés, règles
-de tiers A et B), puis annotées par un humain du 4 au 8 décembre 2026, dans l'ordre du fichier, avec
-l'application d'annotation (@sec-annotation). Les annotations sont sur le S3, dans
-`runs/run_04122026_1512_18_8d88/annotations/`. Les chiffres ci-dessous mesurent le pipeline tel
-qu'il était lors du run.
+transmis par l'équipe métier BdF (`liste_magasins_a_coder`), annotées par un humain du 4 au
+8 décembre 2026 avec l'application d'annotation (@sec-annotation). Les annotations sont sur le S3,
+dans `runs/run_04122026_1512_18_8d88/annotations/`. Elles donnent un code attendu pour chaque ligne,
+sauf pour une partie des lignes marquées « doute ».
 
-::: {.callout-warning title="Des résultats un peu périmés"}
-Le pipeline a changé depuis ce run, sans nouvelle annotation :
+Ces lignes ont été codées par le pipeline actuel, dans la configuration décrite plus haut
+(@sec-configuration). Ses codes sont comparés aux codes attendus par le rapport
+`evaluate/rapport.qmd`, qui donne aussi la distribution des codes et des exemples d'erreurs.
 
-- **la boucle de recherche web** : le maximum de 3 recherches, déjà écrit dans le prompt, est
-  désormais imposé par le programme (le modèle pouvait auparavant en faire davantage). Le modèle
-  choisit aussi le nombre de résultats de chaque recherche (5 par défaut, comme lors du run, et
-  jusqu'à 10) (@sec-function-calling) ;
-- **le prompt** : consignes sur le nombre de résultats et sur les recherches suivantes (variante de
-  la requête inspirée des résultats déjà lus, ou même requête avec plus de résultats) ;
-- **une règle regex** : DOUKA est désormais codé 115 (« Douka ») et non plus 114.
+::: {.callout-warning title="Des annotations peu fiables"}
+Les chiffres ci-dessous sont des ordres de grandeur : un écart de quelques points ne prouve rien.
 
-Ces chiffres donnent donc un ordre de grandeur. Pour mesurer la qualité du pipeline actuel, il faut
-recoder et annoter un échantillon.
+- **Un petit échantillon.** 272 lignes sont évaluables : une ligne pèse près de 0,4 point.
+- **Un seul annotateur, beaucoup de doutes.** 26 lignes sur 300 (9 %) sont marquées « doute ».
+- **Des classes aux contours flous.** La nomenclature distingue des classes voisines que ni le
+  libellé ni la recherche ne permettent toujours de départager : grande ou petite surface
+  spécialisée (222/232, 223/233), grande ou petite surface non spécialisée (211/212), grossiste ou
+  épicerie (329/114), loisirs ou autre petite surface (231/239), café ou hôtel (413/511). Un même
+  magasin de bricolage peut ainsi être jugé grande ou petite surface.
+- **Un effet d'ancrage.** L'annotateur validait les codes proposés par un run précédent du
+  pipeline. Un autre code, tout aussi défendable, proposé par le pipeline actuel compte donc comme
+  une erreur : 29 des 36 erreurs du LLM portent sur des lignes où l'annotateur avait validé un autre
+  code.
+- **Des réponses variables.** Entre deux runs du même modèle sur les mêmes lignes, à quelques
+  réglages du prompt près, environ un code sur cinq donné par le LLM a changé.
+
+Une mesure fiable demanderait une annotation à l'aveugle (sans montrer le code du pipeline), par
+deux annotateurs, avec des conventions écrites pour les frontières floues.
 :::
 
-| Méthode | Lignes | Juste | Faux | Doute |
-|---|---|---|---|---|
-| **Ensemble** | 300 | **87 %** | 14 (5 %) | 26 (9 %) |
-| Regex | 95 (32 %) | 86 % | 3 | 10 |
-| · tier A | 75 | 89 % | 2 | 6 |
-| · tier B | 20 | 75 % | 1 | 4 |
-| LLM avec recherche web | 205 (68 %) | 87 % | 11 | 16 |
-| · confiance haute | 146 | 94 % | 2 | 7 |
-| · confiance moyenne | 28 | 68 % | 4 | 5 |
-| · confiance basse | 31 | 71 % | 5 | 4 |
+Sur les 272 lignes jugées justes ou fausses avec un code attendu :
 
-- **Les regex et le LLM font jeu égal** : leurs taux de codes justes sont comparables. Les règles
-  de tier B, écrites par analogie (@sec-regles), se trompent ou font douter plus souvent que celles
-  de tier A, tirées de la liste annotée.
-- **La confiance déclarée par le LLM est un indicateur informatif** (@sec-abstention) : 94 % de codes
-  justes en confiance haute, environ 7 sur 10 en confiance moyenne ou basse. Relire seulement les
-  réponses du LLM en confiance moyenne ou basse et les codes des règles de tier B, soit 79 lignes sur
-  300, aurait couvert 10 des 14 codes faux.
-- **L'abstention du LLM est le plus souvent justifiée** : sur 32 codes `99` donnés par le LLM, 22 sont
-  jugés justes. Dans 5 cas, l'annotateur a trouvé un code en cherchant lui-même, par exemple
-  `HOLA`, une faute de frappe pour les stations-service OLA.
+| Méthode | Lignes | Codes justes |
+|---|---|---|
+| **Ensemble** | 272 | **86 %** |
+| Ensemble, au premier chiffre du code (grand groupe) | 272 | 91 % |
+| Regex | 85 | 98 % |
+| LLM avec recherche web | 187 | 81 % |
+| · confiance haute | 143 | 87 % |
+| · confiance moyenne ou basse | 44 | 61 % |
 
-**Pistes d'amélioration** (non appliquées) :
+En ajoutant les 8 lignes « doute » pour lesquelles l'annotateur a tout de même donné un code,
+l'ensemble descend à 84 %.
 
-- regex :
-  - `CAFETERIA DU TRAVAIL` est codé 412 parce que la règle 422 reconnaît « cafétéria d'entreprise »
-    et « cafétéria travail », mais pas avec « du » ;
-  - la règle « distributeur » (329, tier B) n'a codé juste aucune de ses lignes : `DISTRIBUTEUR (DAB)`
-    (99 attendu) et `DISTRIBUTEUR LECLERC` (doute) ; il faudrait exclure les DAB et les distributeurs
-    suivis d'une enseigne ;
-  - la règle « … CAFE » en fin de nom (413, tier B) capte `MAGASIN SPECIALISE THE/CAFE` et
-    `CAFE / HOTEL` ;
-- prompt :
-  - trois faux portent sur des galeries ou des centres commerciaux, codés comme une grande surface.
-    Il faudrait préciser qu'un centre commercial n'est pas un commerce (`99`), et qu'une précision
-    entre parenthèses l'emporte sur l'enseigne (`GALERIE AUCHAN (POSTE)` : 652) ;
-  - demander d'essayer une variante orthographique avant de s'abstenir ;
-- conventions d'annotation à fixer :
-  - dons et églises : 659 dans la liste annotée de la DRTI, jugés autrement par l'annotateur ;
-  - `PIZZA` seul ;
-  - les frontières de la nomenclature qui expliquent la plupart des doutes : grossiste ou épicerie
-    (329/114), 222/232, 211/212, 231/239, café-hôtel (413/511).
+- **Les regex se trompent rarement** : 2 erreurs sur 85 lignes. Une erreur de règle se corrige une
+  fois pour toutes (@sec-regles).
+- **Le LLM est juste environ 4 fois sur 5.** Une bonne partie de ses erreurs porte sur des classes
+  voisines, là où l'annotation est elle-même fragile : sur l'ensemble des lignes, le premier chiffre
+  du code (alimentaire, non alimentaire en magasin, hors magasin, restauration, services…) est juste
+  dans 91 % des cas, contre 86 % pour le code exact.
+- **La confiance déclarée est un bon signal de relecture** (@sec-abstention) : 87 % de codes justes
+  en confiance haute, environ 6 sur 10 en confiance moyenne ou basse. Ce sont ces dernières qu'il
+  faut relire en priorité.
+- **Le pipeline s'abstient moins que l'annotateur** : 24 codes `99` prédits pour 32 attendus (sur
+  les 280 lignes qui ont un code attendu, « doute » compris).
+  Quelques libellés que l'annotateur jugeait inclassables reçoivent un code précis, par exemple
+  celui des organismes financiers (653). C'est le principal écart entre la distribution des codes
+  prédits et celle des codes attendus ; pour les autres codes, les deux distributions sont proches.
 
-Pour mesurer l'effet d'une modification des règles ou du prompt, lancer un nouveau run, de
-préférence sur un nouvel échantillon, et l'annoter. Les cas cités en exemple dans le prompt ne
-prouvent rien sur la capacité du modèle à généraliser.
+### Pistes à tester {#sec-pistes}
+
+Chaque piste se teste par un nouveau run sur l'échantillon annoté, évalué avec
+`evaluate/rapport.qmd`. Vu la fragilité de l'annotation (@sec-resultats-annotation), un écart de
+quelques points ne suffit pas à conclure : pour trancher, mieux vaut annoter à l'aveugle un nouvel
+échantillon. Les cas cités en exemple dans le prompt ne prouvent rien sur la capacité du modèle à
+généraliser.
+
+**Recherche web**
+
+- **Un autre fournisseur que Serper.** Serper ne donne que les résultats de Google. Un autre moteur,
+  par son API ou par SearXNG avec plusieurs moteurs (@sec-fournisseurs), trouverait peut-être
+  d'autres sources pour les petits commerces. Le programme est prêt : il suffit d'écrire une
+  fonction qui respecte le contrat des fournisseurs.
+- **L'autocorrection des libellés.** Les libellés contiennent des fautes de frappe. Pour
+  « Biocool Terville », Google ne renvoie que 2 résultats hors sujet, mais suggère
+  « Biocoop Terville ». Serper transmet cette suggestion (champ `searchInformation.didYouMean`), que
+  le programme ignore aujourd'hui ; son paramètre `autocorrect` ne change rien ici, car Google se
+  contente de suggérer sans corriger. La piste : montrer la suggestion au modèle, qui décide s'il
+  relance une recherche avec cette orthographe. Il ne faut pas remplacer le libellé
+  automatiquement : une enseigne peut vraiment s'appeler « Biocool ».
+- **Chercher sur Google Maps.** Pour un commerce physique dont la commune est connue, la fiche
+  Google Maps donne une catégorie d'établissement (boulangerie, magasin de bricolage…) et une
+  adresse, souvent plus proches de la nomenclature que les extraits de pages web. La piste : un
+  second outil de recherche, que le modèle choisirait selon le libellé. L'offre et le coût de
+  Serper pour ce type de recherche restent à vérifier.
+
+**Modèle**
+
+- **Un autre LLM.** llm.lab sert d'autres modèles, que le pipeline peut appeler sans changement de
+  code (`LLM_LAB_MODEL`, ou le paramètre `model` du workflow Argo). Comparer la qualité, mais aussi
+  les tokens et la durée par couple (@sec-metriques).
+- **Le raisonnement.** Activer ou désactiver le raisonnement du modèle (sa « réflexion » avant de
+  répondre), et mettre en regard la qualité, le temps et les tokens consommés.
+
+**Corrections relevées lors de l'annotation** (non appliquées)
+
+- regex : `CAFETERIA DU TRAVAIL` est codé 412, car la règle 422 ne reconnaît pas « du » ; la règle
+  « distributeur » (329, tier B) capte les DAB (`DISTRIBUTEUR (DAB)`, 99 attendu) et les
+  distributeurs suivis d'une enseigne ; la règle « … CAFE » en fin de nom (413, tier B) capte
+  `MAGASIN SPECIALISE THE/CAFE` et `CAFE / HOTEL` ;
+- prompt : préciser qu'une galerie ou un centre commercial n'est pas un commerce (`99`), et qu'une
+  précision entre parenthèses l'emporte sur l'enseigne (`GALERIE AUCHAN (POSTE)` : 652) ;
+- conventions à fixer : dons et églises (659 dans la liste annotée de la DRTI, jugés autrement par
+  l'annotateur), `PIZZA` seul, et les frontières floues citées plus haut.
 
 ### Limites connues {#sec-limites}
 
@@ -957,6 +1028,8 @@ prouvent rien sur la capacité du modèle à généraliser.
   (@sec-langfuse).
 - Certaines frontières de la nomenclature restent floues malgré les exemples : 313/314 (boutique en
   ligne d'une enseigne ou site seulement en ligne), 239/659, 114/322.
+- Les mesures de qualité reposent sur une annotation fragile : petit échantillon, un seul
+  annotateur, classes aux contours flous et effet d'ancrage (@sec-resultats-annotation).
 
 ### Annotation humaine {#sec-annotation}
 

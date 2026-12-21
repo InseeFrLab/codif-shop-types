@@ -1,0 +1,290 @@
+---
+title: "Évaluation d'un run sur l'échantillon annoté"
+lang: fr
+jupyter: python3
+format:
+  html:
+    embed-resources: true   # un seul fichier HTML, à partager tel quel
+    toc: true
+    code-fold: true
+    code-summary: "Code"
+---
+
+```{python}
+#| tags: [parameters]
+# ---- À renseigner ----------------------------------------------------------------------------
+# Identifiant du run à évaluer (dossier <RUNS_DIR>/<RUN_ID>/). Par défaut : le run annoté lui-même,
+# qui sert de contrôle (accuracy sans doute = 260/272).
+RUN_ID = "run_21122026_0938_46_2b4c"
+RUNS_DIR = "s3://projet-budget-famille/data/shop-types-classification/runs"  # ou "../data/runs" (run local)
+# Export de l'annotation humaine (un seul fichier dans ce dossier).
+ANNOTATIONS = "s3://projet-budget-famille/data/shop-types-classification/runs/run_04122026_1512_18_8d88/annotations/*.parquet"
+N_ERREURS = 30  # nombre d'erreurs montrées en exemple (tirage aléatoire)
+GRAINE = 1      # graine du tirage
+```
+
+```{python}
+#| include: false
+# Préparation : lecture du run et de l'annotation, jointure sur ID.
+import html
+import json
+import sys
+import textwrap
+
+import matplotlib.pyplot as plt
+import pandas as pd
+from dotenv import load_dotenv
+from IPython.display import HTML, Markdown, display
+
+sys.path.insert(0, "..")  # le rapport est exécuté depuis evaluate/
+from common.s3 import connect, read_bytes
+
+load_dotenv("../.env")  # identifiants S3 (AWS_*), s'ils ne sont pas déjà dans l'environnement
+con = connect()
+
+dossier = f"{RUNS_DIR}/{RUN_ID}"
+sortie = f"{dossier}/*_coded.parquet"
+if not con.execute("SELECT count(*) FROM glob(?)", [sortie]).fetchone()[0]:
+    raise FileNotFoundError(f"aucune sortie *_coded.parquet dans {dossier} : vérifier RUN_ID et RUNS_DIR")
+infos = json.loads(read_bytes(f"{dossier}/run.json"))
+
+# Nomenclature du run : {code: libellé}, pour les libellés des graphiques et des tableaux.
+chemin_nmcl = infos["nomenclature"]
+if not chemin_nmcl.startswith(("s3://", "/")):
+    chemin_nmcl = f"../{chemin_nmcl}"  # chemin relatif à la racine du dépôt
+nom = dict(con.execute(
+    """SELECT trim(code), trim("libellé") FROM read_csv(?, delim = ';', header = true, all_varchar = true)""",
+    [chemin_nmcl]).fetchall())
+
+# Une ligne par ligne annotée (300), avec la prédiction du run (LEFT JOIN : une ligne absente du run reste).
+df = con.execute("""
+    SELECT a.ID, a.MAG_DEP AS libelle, a.COM_DEP AS commune, a.verdict,
+           a.code_attendu AS attendu, a.libelle_attendu, a.commentaire,
+           r.code AS predit, r.store_type, r.method, r.regex_rules, r.regex_tier,
+           r.llm_confidence, r.llm_justification, r.llm_queries, r.error,
+           r.ID IS NOT NULL AS dans_run,
+           r.ID IS NOT NULL AND a.MAG_DEP IS DISTINCT FROM r.MAG_DEP AS libelle_different
+    FROM read_parquet(?) a LEFT JOIN read_parquet(?) r ON a.ID = r.ID
+    ORDER BY a.ID
+""", [ANNOTATIONS, sortie]).df()
+
+
+def tronque(code, k=None):
+    """Code tronqué à k caractères (niveau de la nomenclature) ; « sans code » si le run n'en a pas."""
+    return "sans code" if pd.isna(code) or code == "" else code[:k]
+
+
+df["juste"] = [tronque(p) == tronque(a) for p, a in zip(df.predit, df.attendu)]
+df["juste_n2"] = [tronque(p, 2) == tronque(a, 2) for p, a in zip(df.predit, df.attendu)]
+df["juste_n1"] = [tronque(p, 1) == tronque(a, 1) for p, a in zip(df.predit, df.attendu)]
+
+# Les deux jeux évalués : une ligne est évaluable si elle a un code attendu et est dans le run.
+evaluable = df.attendu.notna() & (df.attendu != "") & df.dans_run
+JEUX = {
+    "sans doute": evaluable & df.verdict.isin(["juste", "faux"]),
+    "avec doute": evaluable,  # + les lignes « doute » pour lesquelles l'annotateur a donné un code
+}
+
+
+def pct(x):
+    return "–" if pd.isna(x) else f"{100 * x:.1f} %".replace(".", ",")
+
+
+def montrer(tableau, classe=""):
+    # Quarto retire les classes du <table> : la classe CSS éventuelle est portée par un <div> autour.
+    display(HTML(f'<div class="{classe}">{tableau.to_html(index=False, border=0, na_rep="")}</div>'))
+```
+
+```{=html}
+<style>
+/* Graphiques à la largeur de la colonne de texte (sinon affichés à leur taille native : défilement latéral). */
+.cell-output-display img { max-width: 100%; height: auto; }
+/* Valeurs de run.json : les chemins s3://… sans espace reviennent à la ligne au lieu de déborder. */
+.run-json td:last-child { overflow-wrap: anywhere; }
+.carte { border: 1px solid #dee2e6; border-left: 5px solid #c9191e; border-radius: 6px;
+         padding: .6em .9em; margin: .9em 0; }
+.carte .titre { font-weight: 600; font-size: 1.05em; }
+.carte .commune { color: #6c757d; font-weight: normal; }
+.carte .code { display: inline-block; padding: .1em .5em; border-radius: 4px; margin: .3em .4em .3em 0; }
+.carte .attendu { background: #e3f4e8; color: #17623a; }
+.carte .predit { background: #fde6e6; color: #a3171c; }
+.carte .doute { background: #fff3cd; color: #7a5600; font-size: .85em; }
+.carte .detail { color: #495057; font-size: .9em; margin-top: .2em; }
+.carte .justif { font-style: italic; color: #495057; font-size: .9em; margin-top: .2em; }
+</style>
+```
+
+## Le run et l'échantillon
+
+```{python}
+valeurs = [(k, v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for k, v in infos.items()]
+montrer(pd.DataFrame(valeurs, columns=["run.json", "valeur"]), "run-json")
+```
+
+```{python}
+n_verdicts = df.verdict.value_counts()
+absentes = int((~df.dans_run).sum())
+differents = int(df.libelle_different.sum())
+doublons = int(df.ID.duplicated().sum())
+display(Markdown(f"""
+**{len(df)} lignes annotées** : {n_verdicts.get("juste", 0)} justes, {n_verdicts.get("faux", 0)} fausses et
+{n_verdicts.get("doute", 0)} « doute ».
+
+- Jeu **sans doute** : {JEUX["sans doute"].sum()} lignes (verdict juste ou faux, avec un code attendu).
+- Jeu **avec doute** : {JEUX["avec doute"].sum()} lignes (en plus, les « doute » pour lesquelles
+  l'annotateur a donné un code).
+- Lignes non évaluables : {(~evaluable).sum()} (sans code attendu, ou absentes du run).
+"""))
+if absentes or differents or doublons:
+    display(Markdown(f"""::: {{.callout-warning}}
+Le run ne porte pas exactement sur l'échantillon annoté : {absentes} ligne(s) annotée(s) absente(s) du run,
+{differents} ligne(s) dont le libellé diffère pour le même `ID`, {doublons} `ID` en double.
+:::"""))
+```
+
+## Métriques
+
+L'**accuracy** est la part des lignes dont le code prédit est le code attendu. Une ligne sans code
+(`error` ou `pending`) compte comme fausse. Les niveaux 1 et 2 comparent seulement le premier ou les
+deux premiers caractères du code : la nomenclature est emboîtée (`1` → `11` → `111`).
+
+```{python}
+def ligne(sous_ensemble, masque, colonne="juste"):
+    out = {"": sous_ensemble}
+    for jeu, dans_jeu in JEUX.items():
+        sel = df[dans_jeu & masque]
+        out[f"n ({jeu})"] = len(sel)
+        out[f"accuracy ({jeu})"] = pct(sel[colonne].mean()) if len(sel) else "–"
+    return out
+
+
+tous = pd.Series(True, index=df.index)
+llm = df.method == "llm"
+montrer(pd.DataFrame([
+    ligne("Ensemble : code exact", tous),
+    ligne("Ensemble : niveau 2 (2 premiers caractères)", tous, "juste_n2"),
+    ligne("Ensemble : niveau 1 (1er caractère)", tous, "juste_n1"),
+    ligne("Regex", df.method == "regex"),
+    ligne("· règles de tier A", (df.method == "regex") & (df.regex_tier == "A")),
+    ligne("· règles de tier B", (df.method == "regex") & (df.regex_tier == "B")),
+    ligne("LLM", llm),
+    ligne("· confiance haute", llm & (df.llm_confidence == "haute")),
+    ligne("· confiance moyenne", llm & (df.llm_confidence == "moyenne")),
+    ligne("· confiance basse", llm & (df.llm_confidence == "basse")),
+    ligne("· abstentions (code 99)", llm & (df.predit == "99")),
+    ligne("Sans code (error, pending)", df.method.isin(["error", "pending"]) | df.predit.isna()),
+]))
+```
+
+## Distribution des codes
+
+Comparaison du nombre de lignes par code, entre codes annotés et codes prédits, sur le jeu avec
+doute.
+
+```{python}
+ev = df[JEUX["avec doute"]]
+
+
+def effectifs(k=None):
+    """Effectifs par code (tronqué à k caractères) : colonnes « annoté » et « prédit »."""
+    t = pd.DataFrame({
+        "annoté": ev.attendu.map(lambda c: tronque(c, k)).value_counts(),
+        "prédit": ev.predit.map(lambda c: tronque(c, k)).value_counts(),
+    })
+    return t.fillna(0).astype(int)
+
+
+def libelle_court(code):
+    """Libellé abrégé pour les graphiques ; un code absent de la nomenclature (le niveau 1 « 9 ») prend
+    le libellé du premier code qui commence comme lui (« 99 »)."""
+    if code == "sans code":
+        return code
+    libelle = nom.get(code) or next((v for c, v in nom.items() if c.startswith(code)), "")
+    return textwrap.shorten(f"{code} · {libelle}", 60, placeholder=" …")
+
+
+def barres(k, titre):
+    t = effectifs(k).sort_values(["annoté", "prédit"])
+    t.index = [libelle_court(c) for c in t.index]
+    ax = t.plot.barh(figsize=(9, 0.32 * len(t) + 1.2), width=0.8, color=["#000091", "#f28e2b"])
+    ax.set_title(titre)
+    ax.set_xlabel("nombre de lignes")
+    ax.grid(axis="x", alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+barres(1, "Par code de niveau 1")
+```
+
+```{python}
+barres(None, "Par code complet (codes présents)")
+```
+
+**Les 10 codes aux plus gros écarts** (écart = prédit − annoté) :
+
+```{python}
+t = effectifs()
+t["écart"] = t["prédit"] - t["annoté"]
+t = t.reindex(t["écart"].abs().sort_values(ascending=False).index).head(10)
+montrer(pd.DataFrame({"code": t.index, "libellé": [nom.get(c, "") for c in t.index],
+                      "annoté": t["annoté"], "prédit": t["prédit"], "écart": t["écart"]}))
+```
+
+**Les confusions les plus fréquentes** (code attendu → code prédit) :
+
+```{python}
+conf = (ev[~ev.juste].assign(predit=ev.predit.fillna("sans code"))
+        .groupby(["attendu", "predit"]).size().sort_values(ascending=False).head(15))
+montrer(pd.DataFrame({
+    "attendu": [a for a, _ in conf.index], "libellé attendu": [nom.get(a, "") for a, _ in conf.index],
+    "prédit": [p for _, p in conf.index], "libellé prédit": [nom.get(p, "") for _, p in conf.index],
+    "lignes": conf.values,
+}))
+```
+
+## Exemples d'erreurs
+
+```{python}
+erreurs = ev[~ev.juste]
+par_methode = erreurs.method.fillna("absente").value_counts()
+display(Markdown(
+    f"**{len(erreurs)} erreurs** sur {len(ev)} lignes (jeu avec doute) : "
+    + ", ".join(f"{n} {m}" for m, n in par_methode.items())
+    + f". Tirage de {min(N_ERREURS, len(erreurs))} d'entre elles (graine {GRAINE}), triées par méthode."
+))
+```
+
+```{python}
+def e(x):
+    """Texte échappé pour le HTML ; vide si la valeur manque."""
+    return "" if x is None or (isinstance(x, float) and pd.isna(x)) else html.escape(str(x))
+
+
+def carte(r):
+    if r.method == "regex":
+        detail = f"regex · règle(s) {e(r.regex_rules)} · tier {e(r.regex_tier)}"
+    elif r.method == "llm":
+        detail = f"LLM · confiance {e(r.llm_confidence) or '?'} · requête(s) : {e(r.llm_queries) or 'aucune'}"
+    else:
+        detail = f"{e(r.method) or 'méthode absente'} · {e(r.error)}"
+    predit = f"{e(r.predit)} · {e(r.store_type)}" if e(r.predit) else "sans code"
+    morceaux = [
+        f'<div class="titre">{e(r.libelle)} <span class="commune">— {e(r.commune) or "commune vide"}'
+        f' · ID {e(r.ID)}</span></div>',
+        f'<span class="code attendu">attendu {e(r.attendu)} · {e(nom.get(r.attendu, r.libelle_attendu))}</span>'
+        f'<span class="code predit">prédit {predit}</span>'
+        + ('<span class="code doute">doute</span>' if r.verdict == "doute" else ""),
+        f'<div class="detail">{detail}</div>',
+    ]
+    if e(r.llm_justification):
+        morceaux.append(f'<div class="justif">« {e(r.llm_justification)} »</div>')
+    if e(r.commentaire):
+        morceaux.append(f'<div class="detail">Commentaire d\'annotation : {e(r.commentaire)}</div>')
+    return '<div class="carte">' + "".join(morceaux) + "</div>"
+
+
+tirage = erreurs.sample(n=min(N_ERREURS, len(erreurs)), random_state=GRAINE)
+tirage = tirage.sort_values(["method", "attendu"], na_position="last")
+display(HTML("".join(carte(r) for r in tirage.itertuples())))
+```

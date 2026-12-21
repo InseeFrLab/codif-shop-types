@@ -25,3 +25,8 @@ docs/_site/
 docs/presentation-harnais/index.html
 docs/presentation-harnais/.quarto/
 docs/.quarto/
+
+# Rendu du rapport d'évaluation (contient des libellés de l'enquête : jamais versionné)
+evaluate/*.html
+evaluate/*_files/
+evaluate/.quarto/
