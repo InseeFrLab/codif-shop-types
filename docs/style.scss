@@ -121,6 +121,11 @@ main table.table {
 
 }
 
+// Exemple de fichier codé (tableau transposé, une colonne par exemple) : plus compact.
+main .exemple-sortie table.table {
+  font-size: 0.8em;
+}
+
 // Un identifiant long peut être coupé n'importe où pour que le tableau tienne, sauf dans la première
 // colonne (noms de fichiers, de colonnes) : le navigateur l'élargit plutôt que de couper les noms.
 main table.table td:not(:first-child) code {

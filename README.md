@@ -70,7 +70,8 @@ uv run pytest            # hors réseau : configuration, et pipeline avec un fau
 ## Coder un fichier : `run.py`
 
 L'entrée est un fichier **Parquet** (sur le S3 ou en local), avec une colonne pour le libellé
-(`MAG_DEP` par défaut) et une pour la commune (`COM_DEP`). Chaque run reçoit un identifiant
+(`MAG_DEP` par défaut) et une pour la commune (`COM_DEP`). Les fichiers à coder de l'enquête sont
+dans `$S3/real-inputs/`, un par vague (le premier : `table_magasins_a_codif.parquet`). Chaque run reçoit un identifiant
 (`run_JJMMAAAA_HHMM_SS_xxxx`, affiché au démarrage) et un dossier `$S3/runs/<identifiant>/` qui
 contient :
 - `run.json` : l'entrée et les options du run ;
@@ -81,8 +82,8 @@ contient :
 
 ```bash
 S3=s3://projet-budget-famille/data/shop-types-classification
-uv run run.py $S3/samples/<échantillon>.parquet --dry-run    # comptes et appels LLM prévus, sans rien appeler
-uv run run.py $S3/samples/<échantillon>.parquet              # nouveau run -> $S3/runs/<identifiant>/
+uv run run.py $S3/real-inputs/table_magasins_a_codif.parquet --dry-run   # comptes et appels LLM prévus, sans rien appeler
+uv run run.py $S3/real-inputs/table_magasins_a_codif.parquet             # nouveau run -> $S3/runs/<identifiant>/
 uv run run.py --resume <identifiant>                          # reprendre un run interrompu
 uv run run.py data/shops.parquet --limit 5 --runs-dir data/runs   # essai local, au plus 5 appels LLM
 uv run run.py $S3/<fichier>.parquet --cache <identifiant> <identifiant>   # reprend ce que ces runs ont codé (voir plus bas)
@@ -363,11 +364,11 @@ uv run -m llm.classify "ELECTRO DEPOT" --city 57 [--search-provider serper] [--n
 
 # Contrôle des règles regex, à relancer après toute modification de rules/rules.py :
 # doit afficher 0 FAUX sur la liste annotée ; écrit codes / ambigus / non_codes dans --sortie
-uv run -m rules.evaluate_rules data/Liste_Pointsdevente_BDF2026.csv data/liste_magasins_a_coder.csv \
+uv run -m rules.evaluate_rules $S3/Liste_Pointsdevente_BDF2026.csv $S3/real-inputs/table_magasins_a_codif.parquet \
     [--tiers A] [--sortie data/sorties] [--echantillon N] [--voir 623 659]
 
-# Échantillon aléatoire reproductible -> $S3/samples/… (même graine = même échantillon)
-uv run -m sampling.draw_sample [--size 100] [--seed 42] [--output fichier.parquet]
+# Échantillon aléatoire reproductible d'un fichier à coder -> $S3/samples/… (même fichier et même graine = même échantillon)
+uv run -m sampling.draw_sample [--size 100] [--seed 42] [--input $S3/real-inputs/<fichier>.parquet] [--output fichier.parquet]
 
 # Régénère la nomenclature enrichie (exemples annotés par code) après une mise à jour de la liste annotée
 uv run -m llm.nomenclature_exemples [--max 10] [--output fichier.csv] [--reference …] [--nomenclature …]

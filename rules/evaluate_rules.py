@@ -3,49 +3,52 @@ evaluate_rules.py : contrôle des règles de rules.py.
 
   1. Sur la liste annotée (Liste_Pointsdevente_BDF2026.csv) : chaque libellé doit être codé
      avec son propre code. On liste les erreurs (mauvais code), les ambigus et les non-codés.
-  2. Sur la liste à coder (liste_magasins_a_coder.csv) : couverture, par code, par tier,
-     et échantillons pour relire les faux positifs.
+  2. Sur un fichier à coder (Parquet, colonnes MAG_DEP et COM_DEP, comme l'entrée de run.py) :
+     couverture, par code, par tier, et échantillons pour relire les faux positifs.
 
 UTILISATION
-    uv run -m rules.evaluate_rules REFERENCE.csv A_CODER.csv [--tiers A B] [--sortie DOSSIER]
+    uv run -m rules.evaluate_rules REFERENCE.csv A_CODER.parquet [--tiers A B] [--sortie DOSSIER]
     (--sortie écrit codes.csv, ambigus.csv et non_codes.csv)
                              [--echantillon N] [--voir CODE ...]
-    Les fichiers se téléchargent depuis S3 (aws s3 cp ...). Encodage de la liste à coder : latin-1.
+    Les deux fichiers se lisent sur le S3 (s3://...) ou en local.
 """
 
 import argparse
 import collections
 import csv
+import io
 import random
 import sys
 from pathlib import Path
 
+from common.s3 import connect, read_bytes
 from llm.classification import load_nomenclature
 from rules import REGLES, coder
+from run import RUN_OPTIONS, read_parquet_input
 
 
-def lire_reference(chemin: Path) -> list[tuple[str, str, str]]:
+def lire_reference(chemin: str) -> list[tuple[str, str, str]]:
     """[(identifiant, code, libellé)] ; ignore les codes absents de la nomenclature."""
     nmcl = set(load_nomenclature())
     out = []
-    with open(chemin, encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f, delimiter=";"):
-            code = row["identifiant"].split("_")[0]
-            if code in nmcl:
-                out.append((row["identifiant"], code, row["libelle"].strip()))
+    texte = read_bytes(chemin).decode("utf-8")
+    for row in csv.DictReader(io.StringIO(texte, newline=""), delimiter=";"):
+        code = row["identifiant"].split("_")[0]
+        if code in nmcl:
+            out.append((row["identifiant"], code, row["libelle"].strip()))
     return out
 
 
-def lire_a_coder(chemin: Path) -> list[tuple[str, str]]:
-    texte = chemin.read_bytes().decode("latin-1")
-    rows = list(csv.reader(texte.splitlines(), delimiter="\t"))[1:]
-    return [(r[1].strip(), r[2].strip() if len(r) > 2 else "") for r in rows if len(r) > 1]
+def lire_a_coder(chemin: str) -> list[tuple[str, str]]:
+    """[(libellé, commune)] d'un Parquet, lu comme l'entrée de run.py."""
+    libelles, communes = read_parquet_input(connect(), chemin, RUN_OPTIONS["col_label"], RUN_OPTIONS["col_city"])
+    return list(zip(libelles, communes))
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("reference", type=Path)
-    ap.add_argument("a_coder", type=Path)
+    ap.add_argument("reference", help="liste annotée (CSV ;), s3:// ou locale")
+    ap.add_argument("a_coder", help="fichier à coder (Parquet), s3:// ou local")
     ap.add_argument("--tiers", nargs="+", default=["A", "B"])
     ap.add_argument("--sortie", type=Path)
     ap.add_argument("--echantillon", type=int, default=0, help="N libellés distincts tirés par code")

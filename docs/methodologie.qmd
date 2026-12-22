@@ -26,17 +26,15 @@ bonne partie des difficultés vient de là (voir @sec-pieges).
 
 Les données ne sont pas versionnées. Elles sont sur le S3 du SSP Cloud, dans
 `s3://projet-budget-famille/data/shop-types-classification/`. Les programmes les lisent directement
-avec DuckDB (variables `AWS_*` du SSP Cloud). On peut aussi les copier dans `data/` avec
-`aws s3 cp … --endpoint-url $AWS_ENDPOINT_URL`.
+avec DuckDB (variables `AWS_*` du SSP Cloud).
 
 | Fichier | Contenu |
 |---|---|
-| `liste_magasins_a_coder.csv`<br>[TSV, latin-1, CRLF]{.small .text-muted} | *Enquête.* Couples libellé × commune à coder, **non annotés**. 13 243 lignes, 10 773 libellés distincts, commune absente pour 1 817 lignes. `run.py` ne le lit pas : il utilise la version Parquet. |
-| `liste_magasins_a_coder.parquet`<br>[Parquet, UTF-8]{.small .text-muted} | *Dérivé du CSV.* Mêmes données, colonnes remises en place : `ID` (entier), `MAG_DEP`, `COM_DEP` (`null` si absente). C'est l'entrée du pipeline, entière ou par échantillons. |
-| `Liste_Pointsdevente_BDF2026.csv`<br>[CSV `;`, UTF-8]{.small .text-muted} | *DRTI.* **Liste annotée** de 1 111 enseignes. Elle sert à écrire les règles regex, à les contrôler et à fournir des exemples au LLM. Colonnes `identifiant;libelle` ; l'identifiant vaut `<code>_<n°>` (`111_01;Auchan`), le code est le préfixe. |
+| `real-inputs/`<br>[Parquet]{.small .text-muted} | *Enquête.* Les fichiers à coder, **non annotés** : un par vague de l'enquête. Deux colonnes de texte, `MAG_DEP` (libellé) et `COM_DEP` (commune, vide si absente), sans identifiant. Le premier, `table_magasins_a_codif.parquet`, compte environ 33 000 lignes et 17 000 libellés distincts ; la commune est vide pour environ 3 500 lignes. |
+| `Liste_Pointsdevente_BDF2026.csv`<br>[CSV `;`, UTF-8]{.small .text-muted} | *Transmis par DRTI.* **Liste annotée** de 1 111 enseignes. Elle a servi à contruire le moteur de règles (regex) et à fournir des exemples au LLM. Colonnes `identifiant;libelle` ; l'identifiant vaut `<code>_<n°>` (`111_01;Auchan`), le numéro n'est qu'un rang sans importance. |
 | `nmcl_magasins.csv`<br>[CSV `;`, Windows-1252]{.small .text-muted} | *BdF.* Nomenclature brute, avec très peu de documentation : un code et un libellé par poste (colonnes `code;libellé`). |
-| `nmcl_magasins_exemples.csv`<br>[CSV `;`, UTF-8]{.small .text-muted} | *Dérivé (`llm.nomenclature_exemples`).* Nomenclature **enrichie** : au plus 10 exemples annotés par code (373 exemples sur 51 codes). C'est celle que le LLM utilise par défaut. Colonnes `code;libellé;exemples`, exemples séparés par ` \| `. |
-| `samples/`<br>[Parquet]{.small .text-muted} | *Produit par `sampling.draw_sample`.* Échantillons tirés de la liste à coder (@sec-echantillonnage). |
+| `nmcl_magasins_exemples.csv`<br>[CSV `;`, UTF-8]{.small .text-muted} | *Dérivé (`llm.nomenclature_exemples`).* Nomenclature **enrichie** avec des exemples pour pallier la faiblesse des descriptions des codes. Au plus 10 exemples annotés par code (373 exemples sur 51 codes). C'est celle que le LLM utilise par défaut. Colonnes `code;libellé;exemples`. |
+| `samples/`<br>[Parquet]{.small .text-muted} | *Produit par `sampling.draw_sample`.* Échantillons tirés d'un fichier à coder (@sec-echantillonnage). |
 | `runs/<identifiant>/`<br>[JSON, Parquet]{.small .text-muted} | *Produit par `run.py`.* Un dossier par run (`run_JJMMAAAA_HHMM_SS_xxxx`) : `run.json` (entrée, options et version du prompt), `<nom>_coded.parquet` (sortie), `metrics.json` (temps et tokens consommés, @sec-metriques), et `cache/` le temps du run (@sec-cache). Après relecture, `annotations/` : un fichier d'annotations humaines par annotateur (@sec-annotation). |
 
 Un premier jeu d'annotations humaines (300 lignes) est sur le S3, dans
@@ -44,8 +42,8 @@ Un premier jeu d'annotations humaines (300 lignes) est sur le S3, dans
 
 Pièges connus dans les données :
 
-- `liste_magasins_a_coder.csv` a un **en-tête décalé d'une colonne** : la 1re colonne (sans nom) est
-  un identifiant, `MAG_DEP` est en fait la 2e colonne (libellé) et `COM_DEP` la 3e (commune).
+- Quelques centaines de lignes n'ont **pas de libellé** : les regex les codent `99`, sans appel au
+  LLM.
 - Les libellés sont en majuscules, presque sans accents, et certains sont mal encodés
   (`THEA¢TRE` pour THÉÂTRE, `CRAªPERIE` pour CRÊPERIE).
 - Les codes `420` et `990` de la liste annotée n'existent pas dans la nomenclature : aucune règle ne
@@ -56,7 +54,7 @@ Pièges connus dans les données :
 
 ::: {.column-page}
 ![Le processus : la préparation faite une seule fois (bulles en pointillés), puis un run, de la liste
-d'enseignes au fichier codé, et un extrait de ce fichier.](processus.svg){#fig-processus}
+d'enseignes au fichier codé.](processus.svg){#fig-processus}
 :::
 
 Cliquer sur le schéma pour l'agrandir, ou [l'ouvrir seul](processus.svg) pour zoomer. Sa source,
@@ -137,12 +135,84 @@ entrée Parquet (libellé, commune)
 Dans la sortie, `llm_websearch` est un booléen, `llm_search_count`, `llm_calls`, `llm_prompt_version`
 et les colonnes de tokens sont des entiers, les durées sont des réels, et les cases vides valent `null`.
 
+### Exemple de fichier codé {#sec-exemple-sortie}
+
+Le tableau montre huit lignes d'un fichier codé, une par colonne, avec toutes les colonnes du
+fichier. Les exemples 1 à 6 sont des lignes réelles d'un run sur le fichier à coder ; les valeurs
+longues sont abrégées (…). Les exemples 7 et 8, marqués d'un astérisque, sont fictifs. Une case vide
+vaut `null` dans le fichier (pour `COM_DEP`, une chaîne vide).
+
+::: {.column-page .exemple-sortie}
+| Colonne | 1. Regex | 2. Regex, tier B | 3. Regex ambiguë, puis LLM | 4. LLM, 3 recherches | 5. LLM, abstention | 6. Reprise (`--cache`) | 7\*. Recherche en panne | 8\*. Non lancé |
+|---|---|---|---|---|---|---|---|---|
+| `MAG_DEP` | CARREFOUR MARKET | PETROLEC SUD | IKEA RESTAURANT | LE MARIN | MANUTENTION | SGC CONLIE | LES DELICES DU PORT | L\'ATELIER |
+| `COM_DEP` | ALENCON | RODEZ | VENISSIEUX | LAMENTIN | LE VAL-D\'HAZEY | | SETE | MALAKOFF |
+| `code` | 112 | 235 | 411 | 113 | 99 | 652 | | |
+| `store_type` | Supermarchés, magasins multi-commerces | Petite surface spécialisée dans la vente de carburant (station-service) | Restauration classique | Magasins maxi-discompte | Commerce sans précision | Services publics (administrations, …) | | |
+| `method` | regex | regex | llm | llm | llm | llm | error | pending |
+| `cache_source` | | | | | | `s3://…/runs/<identifiant>/table_magasins_a_codif_coded.parquet` | | |
+| `regex_status` | code | code | ambigu | aucune | aucune | aucune | aucune | aucune |
+| `regex_rules` | 112-01A | 235-10B | 222-03A,411-04A | | | | | |
+| `regex_tier` | A | B | | | | | | |
+| `regex_candidate_codes` | | | 222,411 | | | | | |
+| `llm_model` | | | qwen3-8-27b | qwen3-8-27b | qwen3-8-27b | qwen3-8-27b | qwen3-8-27b | |
+| `llm_search_provider` | | | serper | serper | serper | serper | serper | |
+| `llm_websearch` | | | true | true | true | true | true | |
+| `llm_search_count` | | | 1 | 3 | 2 | 2 | 1 | |
+| `llm_queries` | | | IKEA RESTAURANT VENISSIEUX | LE MARIN LAMENTIN \| \"Le Marin\" Le Lamentin magasin \| \"Le Marin\" Le Lamentin 97232 | MANUTENTION LE VAL-D\'HAZEY \| MANUTENTION 27940 | SGC CONLIE \| SGC Conlie 72240 | LES DELICES DU PORT SETE | |
+| `llm_justification` | | | Le libellé indique explicitement « RESTAURANT » et la recherche confirme qu'il s'agit du restaurant en self-service de l'IKEA de Vénissieux… | La recherche identifie clairement l'enseigne « LE MARIN » à LAMENTIN (97232) comme […] un Leader Price… | La recherche identifie « MANUTENTION » à Le Val-d'Hazey comme […] l'entreposage non frigorifique… | SGC CONLIE est un Service de Gestion Comptable de la DGFiP… | | |
+| `llm_confidence` | | | haute | haute | basse | haute | | |
+| `llm_tokens` | | | 10958 | 24758 | 17099 | 16461 | 4870 | |
+| `llm_calls` | | | 2 | 4 | 3 | 3 | 1 | |
+| `llm_prompt_tokens` | | | 10034 | 23075 | 16115 | 15789 | 4810 | |
+| `llm_completion_tokens` | | | 924 | 1683 | 984 | 672 | 60 | |
+| `llm_duration_s` | | | 32.2 | 51.79 | 31.37 | 21.36 | 14.6 | |
+| `llm_inference_s` | | | 28.78 | 46.32 | 28.5 | 17.94 | 2.1 | |
+| `llm_search_s` | | | 3.36 | 5.39 | 2.77 | 3.34 | 12.4 | |
+| `llm_prompt_version` | | | 1 | 1 | 1 | 1 | 1 | |
+| `llm_trace_url` | | | `https://langfuse.lab.sspcloud.fr/project/…/traces/…` | `https://langfuse.lab.sspcloud.fr/project/…/traces/…` | `https://langfuse.lab.sspcloud.fr/project/…/traces/…` | `https://langfuse.lab.sspcloud.fr/project/…/traces/…` | `https://langfuse.lab.sspcloud.fr/project/…/traces/…` | |
+| `error` | | | | | | | Recherche web indisponible (serper) : HTTP 503 (3 tentatives) | Non traité : passe LLM arrêtée (recherche web indisponible) |
+| `coherence_codes` | | | | 113,99 | | | | |
+| `trace_json` | | | `[{"requete": "IKEA RESTAURANT VENISSIEUX", "nb_demandes": 5, "moteurs_utilises": ["google"], "resultats": [{"titre": …, "url": …, "extrait": …}, …], "tentatives": 1, "duree_s": 3.36, "credits": 1}]` | `[{"requete": "LE MARIN LAMENTIN", …}, {"requete": "\"Le Marin\" Le Lamentin magasin", …}, {…}]` | `[{"requete": "MANUTENTION LE VAL-D'HAZEY", …}, {…}]` | `[{"requete": "SGC CONLIE", …}, {…}]` | `[{"requete": "LES DELICES DU PORT SETE", "nb_demandes": 5, "resultats": [], "tentatives": 3, "erreur": "HTTP 503", "definitive": false, "erreurs_precedentes": ["HTTP 503", "HTTP 503"], "duree_s": 12.4}]` | |
+:::
+
+Ce que montrent ces exemples :
+
+- **Qui pose le code** (`method`). La regex pour les exemples 1 et 2, le LLM pour les exemples 3 à
+  6 ; aucun code pour les exemples 7 (`error`) et 8 (`pending`).
+- **Les règles regex** (`regex_rules`) sont notées code-numéro-tier : `112-01A` est la 1re règle du
+  code 112, de tier A (déduite de la liste annotée) ; `235-10B` est la 10e règle du code 235, de
+  tier B (extension par analogie, à relire) (@sec-regles).
+- **Exemple 3 : une regex ambiguë.** Deux règles se contredisent : « IKEA » pointe vers 222 et
+  « RESTAURANT » vers 411. La regex ne tranche pas : `regex_rules` liste les règles en conflit,
+  `regex_candidate_codes` leurs codes, et le LLM choisit après une recherche.
+- **Exemple 4 : des recherches relancées.** La première recherche ne suffit pas : le modèle en lance
+  deux autres en reformulant la requête, soit 3 recherches et 4 appels au modèle (@sec-function-calling).
+- **Exemple 5 : une abstention.** Le modèle trouve une entreprise de stockage, hors du champ de la
+  nomenclature : il répond `99`, avec une confiance basse, et la ligne est à relire (@sec-abstention).
+- **Exemple 6 : une prédiction reprise.** Le couple était déjà codé dans la sortie d'un run précédent,
+  donnée à `--cache` : la prédiction est reprise telle quelle, sans regex ni LLM. Les colonnes `llm_*`
+  et `trace_json` sont celles du run d'origine, et `cache_source` donne la sortie qui l'a produite,
+  même après plusieurs reprises de cache en cache (@sec-cache-sorties).
+- **Exemples 7 et 8 : une panne de la recherche web** (@sec-panne-recherche). Dans l'exemple 7, la
+  recherche a échoué trois fois : le couple est abandonné sans code, `trace_json` garde la recherche
+  en échec (champ `erreur`), et la ligne sera refaite à la reprise. Dans l'exemple 8, la passe LLM
+  s'est arrêtée avant de lancer le couple : la ligne reste en attente.
+- **Le contrôle de cohérence** (`coherence_codes`, exemple 4). Une autre ligne, « MARIN » dans la
+  commune du Marin, a le même libellé une fois l'article retiré, mais a reçu `99` : les deux lignes
+  portent la liste `113,99`. Le contrôle signale l'écart, il ne le corrige pas (@sec-coherence).
+
+Pour relire en priorité : les lignes de confiance « basse », puis les `99` posés par le LLM, puis
+les lignes où `coherence_codes` n'est pas vide.
+
 ## Hypothèses et choix {#sec-hypotheses}
 
 ### Les regex d'abord, le LLM pour le reste {#sec-regex-dabord}
 
-Les regex sont gratuites, déterministes et faciles à relire. Elles codent environ un tiers des
-lignes. Sur l'échantillon annoté par un humain, elles se trompent rarement, nettement moins
+Les regex sont gratuites, déterministes et faciles à relire. Elles codent environ 60 % des lignes
+du premier fichier à coder, où les grandes enseignes reviennent souvent, mais seulement un tiers
+environ de l'échantillon annoté, tiré d'une liste plus ancienne où les mêmes libellés revenaient
+moins souvent. Sur l'échantillon annoté par un humain, elles se trompent rarement, nettement moins
 souvent que le LLM, et une erreur de règle se corrige une fois pour toutes
 (@sec-resultats-annotation). Le LLM, payant et non
 reproductible, ne reçoit donc que ce que les regex ne savent pas coder sans risque.
@@ -414,12 +484,12 @@ réponses réussies. Les 2 500 premières requêtes sont offertes. Tarifs affich
 | Scale | 1 250 $ | 2 500 000 | 0,50 $ |
 | Ultimate | 3 750 $ | 12 500 000 | 0,30 $ |
 
-Ordre de grandeur, à titre indicatif : sur les tests réalisés à ce jour, les regex codent environ
-un tiers des lignes. Pour la liste à coder (un peu plus de 13 000 lignes), il resterait donc de
-l'ordre de 8 000 à 9 000 couples (libellé, commune) à envoyer au LLM, soit entre 10 000 et
-25 000 recherches environ (1 à 3 par couple en mode par défaut). En pratique, le modèle lance en
-moyenne entre 1,5 et 2 recherches par enseigne : il en fait plusieurs pour environ la moitié des
-enseignes, surtout les plus difficiles. Le total se situe donc plutôt autour de 15 000 recherches.
+Ordre de grandeur, à titre indicatif : sur le premier fichier à coder (environ 33 000 lignes), les
+regex codent environ 60 % des lignes. Il reste environ 13 000 couples (libellé, commune) distincts
+à envoyer au LLM, soit entre 13 000 et 39 000 recherches (1 à 3 par couple en mode par défaut). En
+pratique, le modèle lance en moyenne entre 1,5 et 2 recherches par enseigne : il en fait plusieurs
+pour environ la moitié des enseignes, surtout les plus difficiles. Le total se situe donc plutôt
+entre 20 000 et 25 000 recherches.
 
 **Le nombre de résultats.** Par défaut, une recherche donne les 5 premiers résultats, dans l'ordre de
 Google : des tests ont montré que des résultats supplémentaires semblent ajouter du bruit plutôt que du
@@ -621,6 +691,19 @@ deux exemplaires :
   déposé. Ensemble, ces fichiers forment un Parquet partitionné, lisible d'un coup avec
   `read_parquet('…/cache/*.parquet')`. Ils survivent à la perte de la machine. Le S3 ne reçoit les
   réponses que par paquets, car un fichier du S3 ne peut pas être complété ligne à ligne.
+
+Une ligne du cache contient la réponse du modèle, sa consommation et le détail des recherches. Voici
+celle de l'exemple 4 de @sec-exemple-sortie, abrégée :
+
+```json
+{"label": "LE MARIN", "city": "LAMENTIN", "code": "113", "confidence": "haute",
+ "justification": "La recherche identifie clairement l'enseigne « LE MARIN » à LAMENTIN…",
+ "model": "qwen3-8-27b", "provider": "serper", "tokens": 24758,
+ "searches": "[{\"requete\": \"LE MARIN LAMENTIN\", …}, …]",
+ "calls": 4, "prompt_tokens": 23075, "completion_tokens": 1683,
+ "duration_s": 51.79, "inference_s": 46.32, "search_s": 5.39,
+ "prompt_version": 1, "trace_url": "https://langfuse.lab.sspcloud.fr/project/…/traces/…"}
+```
 
 Le cache est lié à l'**identifiant du run**, et non au nom du fichier d'entrée : un nouveau run ne
 réutilise jamais les réponses d'un autre run, même sur la même entrée. Après un changement de prompt,
@@ -831,13 +914,15 @@ reprend le run comme indiqué au @sec-panne-recherche.
 
 ### Échantillonnage reproductible {#sec-echantillonnage}
 
-`sampling.draw_sample` trie les lignes par `md5(graine || '-' || ID)` et garde les premières :
+`sampling.draw_sample` lit un fichier à coder (par défaut le premier de `real-inputs/`, sinon
+`--input`), trie ses lignes par `md5(graine || '-' || numéro de ligne)` et garde les premières :
 
-- même graine, même échantillon, sur n'importe quelle machine ;
+- même fichier et même graine, même échantillon, sur n'importe quelle machine ;
 - pour une même graine, l'échantillon de 100 est inclus dans celui de 200.
 
 Ils sont enregistrés dans `samples/`, sous le nom
-`liste_magasins_a_coder_n<taille>_seed<graine>_<JJMMAAAA>.parquet`. Ces échantillons ne servent qu'à la phase de prototypage, pour tester et comparer les versions du
+`<fichier>_n<taille>_seed<graine>_<JJMMAAAA>.parquet`, où `<fichier>` est le nom du fichier
+échantillonné. Ces échantillons ne servent qu'à la phase de prototypage, pour tester et comparer les versions du
 pipeline sur un petit nombre de lignes.
 
 ### Choix des exemples annotés {#sec-choix-exemples}
@@ -871,8 +956,8 @@ GitHub régénère le schéma, produit la page et la publie sur GitHub Pages.
 Les résultats de la section suivante mesurent le pipeline dans sa configuration par défaut, issue
 des choix suivants :
 
-- **Les regex d'abord.** Les règles (tiers A et B) codent environ un tiers des lignes ; le reste
-  part au LLM (@sec-regex-dabord).
+- **Les regex d'abord.** Les règles (tiers A et B) codent ce qu'elles reconnaissent sans risque,
+  environ un tiers des lignes de l'échantillon annoté ; le reste part au LLM (@sec-regex-dabord).
 - **Une nomenclature avec exemples.** Chaque code est accompagné d'au plus 10 libellés annotés, qui
   portent les conventions de codage (@sec-exemples).
 - **Le modèle.** qwen3-8-27b, servi par llm.lab, avec un prompt versionné dans Langfuse
@@ -903,8 +988,9 @@ des choix suivants :
 
 ### Résultats de l'annotation humaine {#sec-resultats-annotation}
 
-Le jeu d'annotations est un tirage aléatoire de 300 lignes (@sec-echantillonnage) du fichier
-transmis par l'équipe métier BdF (`liste_magasins_a_coder`), annotées par un humain du 4 au
+Le jeu d'annotations est un tirage aléatoire de 300 lignes (@sec-echantillonnage) d'une première
+liste de magasins à coder, transmise par l'équipe métier BdF avant les fichiers de `real-inputs/`,
+annotées par un humain du 4 au
 8 décembre 2026 avec l'application d'annotation (@sec-annotation). Les annotations sont sur le S3,
 dans `runs/run_04122026_1512_18_8d88/annotations/`. Elles donnent un code attendu pour chaque ligne,
 sauf pour une partie des lignes marquées « doute ».

@@ -45,9 +45,11 @@ def test_04_nomenclature():
 
 @pytest.mark.prerequis("03")
 def test_05_donnees_d_entree(con):
+    entrees = list_files(con, f"{S3_DIR}/real-inputs/*.parquet")
+    assert entrees, f"aucun fichier à coder dans {S3_DIR}/real-inputs/"
     echantillons = list_files(con, f"{S3_DIR}/samples/*.parquet")
     assert echantillons, f"aucun échantillon dans {S3_DIR}/samples/"
-    for chemin in (f"{S3_DIR}/liste_magasins_a_coder.parquet", echantillons[-1]):
+    for chemin in (*entrees, echantillons[-1]):
         with outils.sortie_en_echec():
             libelles, _ = run.read_parquet_input(con, chemin, run.RUN_OPTIONS["col_label"], run.RUN_OPTIONS["col_city"])
         assert any(libelles), f"aucun libellé dans {chemin}"
