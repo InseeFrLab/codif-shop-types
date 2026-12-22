@@ -29,7 +29,7 @@ Les vrais appels au LLM et à Serper consomment du crédit : leur nombre est pla
    - environ 76 codes ;
    - les colonnes attendues ;
    - chaque code a son parent (par exemple, `111` a `11`, qui a `1`).
-5. **Les données d'entrée sont lisibles.** La liste des magasins à coder et au moins un échantillon existent, avec les colonnes du libellé et de la commune.
+5. **Les données d'entrée sont lisibles.** Les fichiers à coder (dossier `real-inputs/`, un par vague d'enquête) et au moins un échantillon existent, avec les colonnes du libellé et de la commune.
 6. **Écrire puis supprimer fonctionne.** On écrit un petit fichier dans un dossier de test du bucket, on le relit, puis on le supprime avec la commande `aws s3 rm`. C'est elle que le pipeline utilise pour effacer le cache d'un run terminé : il faut donc vérifier qu'elle est installée et qu'elle a les droits.
 7. **Le dossier des runs se liste.** La reprise (`--resume`), `--cache` avec des identifiants de run et l'application d'annotation en ont besoin.
 

@@ -1,4 +1,5 @@
 """Génère docs/processus.excalidraw : le schéma du pipeline (entrées -> regex -> LLM -> sorties).
+L'exemple de fichier codé n'y est pas : c'est un tableau de la méthodologie (#sec-exemple-sortie).
 
     uv run docs/gen_processus.py docs/processus.excalidraw
 
@@ -6,7 +7,7 @@
 affichée dans la méthodologie (methodologie.qmd). Les deux fichiers sont commités ; la CI qui publie
 la méthodologie les régénère avec ce script (bibliothèque standard seulement : python3 suffit).
 
-À relancer après TOUT changement du pipeline (entrées, règles, prompt, colonnes de sortie, cache…) :
+À relancer après TOUT changement du pipeline (entrées, règles, prompt, sorties, cache…) :
 on modifie les textes ici plutôt que dans Excalidraw, pour que le schéma reste reproductible.
 Le script vérifie qu'aucun bloc ne se chevauche, qu'aucune flèche ne traverse un texte et que chaque
 bloc reste dans sa colonne.
@@ -190,8 +191,8 @@ l5, t5 = llm_step("L5", "Prompt", LVIOLET,
                   "Le prompt, versionné dans Langfuse (version fixée à la création du run), donne au modèle la nomenclature et ses exemples annotés, le libellé et la commune. Il demande un code, une justification et une confiance (haute, moyenne, basse) ; 99 si l'enseigne n'est que probable. Chaque couple laisse une trace dans Langfuse : messages, recherches, réponse.", nxt(l2, t2))
 l6 = box("L6", "Modèle llm.lab", X_LLM, nxt(l5, t5), VIOLET, w=230)
 l7 = box("L7", "Recherche web", X_LLM + W_LLM - 220, l6["y"], BLUE, w=220)
-t6 = ann("aL6", "Par défaut, une première recherche web (SearXNG ou Serper) est imposée au modèle ; avec --no-force-search, il décide seul s'il cherche. Il choisit combien de résultats lire (5 par défaut, jusqu'à 10 si les premiers ne suffisent pas). Si ce qu'il a lu ne permet pas de conclure, il peut chercher à nouveau, avec une autre requête ou plus de résultats : 3 recherches au plus par défaut (--max-searches, --max-results).\n"
-         "Si la recherche reste indisponible (même après 2 nouvelles tentatives, aucune pour une erreur définitive comme des crédits épuisés), le couple est abandonné, sans code : ligne en erreur, refaite à la reprise. Après 5 abandons d'affilée, ou dès une erreur définitive, la passe s'arrête ; le reste attend la reprise.",
+t6 = ann("aL6", "Le modèle lance d'abord une recherche Google (via Serper) avec le nom exact de l'enseigne et la commune, et lit les 5 premiers résultats. Ensuite, s'il en a besoin, il peut lancer 2 nouvelles recherches au plus. Pour chacune, il change le libellé de la requête, ou demande plus de résultats, jusqu'à 10.\n"
+         "Il ne répond jamais sans résultats : si la recherche échoue encore après 2 nouvelles tentatives, le couple reste sans code (ligne en erreur, refaite à la reprise). Après 5 échecs d'affilée, ou dès un problème de crédits ou de clé, la passe LLM s'arrête ; le run se reprend plus tard sans repayer.",
          X_LLM + ANN_DX, bottom(l6) + G, 38)
 l8, t8 = llm_step("L8", "Vérification du code", LVIOLET,
                   "Le code proposé doit exister dans la nomenclature. Sinon la ligne est marquée en erreur et sera retentée à la reprise. La confiance va dans la colonne llm_confidence : les lignes « basse » sont à relire.",
@@ -244,7 +245,7 @@ ao1 = ann("aO1", "Chaque réponse réussie est ajoutée à un fichier local dès
           X_OUT, bottom(o1) + G, 46)
 o2 = box("O2", "Fichier codé\n(_coded.parquet)", X_OUT + (W_OUT - 240) / 2, 0, GREEN)
 move(o2, y=max(cy(l8) - o2["height"] / 2, bottom(ao1) + STEP))
-ao2 = ann("aO2", "Écrit à la fin du run (et réécrit à chaque reprise) : il contient tout ce qui a été codé, avec le détail des recherches (trace_json), la version du prompt et le lien vers la trace Langfuse de chaque couple. Il est écrit dans le dossier du run (runs/<identifiant>/ sur le S3 par défaut), à côté de run.json (entrée et options du run). Juste avant l'écriture, un contrôle de cohérence regroupe les libellés équivalents (SAS, pluriel, article : « LES VERGERS DE VENDEE » = « VERGER DE VENDEE ») et signale ceux qui ont des codes différents (colonne coherence_codes). Voir l'exemple en bas.",
+ao2 = ann("aO2", "Écrit à la fin du run (et réécrit à chaque reprise) : il contient tout ce qui a été codé, avec le détail des recherches (trace_json), la version du prompt et le lien vers la trace Langfuse de chaque couple. Il est écrit dans le dossier du run (runs/<identifiant>/ sur le S3 par défaut), à côté de run.json (entrée et options du run). Juste avant l'écriture, un contrôle de cohérence regroupe les libellés équivalents (SAS, pluriel, article : « LES VERGERS DE VENDEE » = « VERGER DE VENDEE ») et signale ceux qui ont des codes différents (colonne coherence_codes). Exemple et liste des colonnes dans la méthodologie.",
           X_OUT, bottom(o2) + G, 46)
 gx = X_LLM + W_LLM + 60   # couloir LLM -> sorties
 arrow("L8O2", "L8", "r", "O2", "l", via=[(gx + 30, cy(l8)), (gx + 30, cy(o2))] if abs(cy(l8) - cy(o2)) > 2 else None)
@@ -261,96 +262,13 @@ arrow("K3O2", "K3", "r", "O2", "r", label="prédiction reprise du cache (--cache
       via=[(X_RX - 40, cy(k3)), (X_RX - 40, bus + 30), (X_OUT + W_OUT + 60, bus + 30), (X_OUT + W_OUT + 60, cy(o2) + 14)],
       shift=(0, 0, 0, 14), label_seg=2)
 
-# ---------------------------------------------------------------- 5. Exemple de sortie
-ty = bus + 190
-cols = [("libelle", 220, False), ("city", 230, False), ("code", 70, True), ("store_type", 330, True),
-        ("method", 95, True), ("cache_source", 270, True), ("regex_rules", 130, True), ("llm_websearch", 135, True), ("llm_confidence", 140, True),
-        ("llm_justification", 330, True), ("coherence_codes", 150, True)]
-# (valeurs, exemple fictif ?) : lignes réelles d'abord, puis deux lignes fictives (en gris)
-rows = [
-    (["SUPER U", "ERQUY", "112", "Supermarchés, magasins multi-commerces", "regex", "", "112-01A", "", "", "", ""], False),
-    (["ELEPHANT BLEU", "COUDEKERQUE-BRANCHE", "641", "Service d'entretien, de réparation…", "regex", "", "641-03A", "", "", "", ""], False),
-    (["A KABOUL", "ALENCON", "411", "Restauration classique", "llm", "", "", "true", "haute", "A KABOUL est un restaurant…", ""], False),
-    (["VERGER DE VENDEE", "SAINT-GILLES-CROIX-DE-VIE", "323", "Vente du producteur", "llm", "", "", "true", "haute",
-      "Les Vergers de Vendée est un producteur…", "129,323"], False),
-    (["LES VERGERS DE VENDEE", "OLONNE-SUR-MER", "129", "Autres commerces alimentaires spécialisés…", "llm", "", "", "true", "moyenne",
-      "…une enseigne de producteurs vendéens…", "129,323"], False),
-    (["LE FOURNIL DE LA GARE", "VANNES", "121", "Boulangerie, pâtisserie, viennoiserie…", "llm", "runs/<identifiant>/…_coded.parquet", "",
-      "true", "haute", "Boulangerie artisanale à Vannes…", ""], True),
-    (["ILLISIBLE", "", "99", "Commerce sans précision", "regex", "", "99-01A", "", "", "", ""], True),
-    (["NOUVELLE ENSEIGNE", "LYON", "", "", "pending", "", "", "", "", "", ""], True),
-]
-CELL_H, CELL_FS = 34, 14
-tx0 = X_IN
-table_w = sum(w for _, w, _ in cols)
-# accolades : colonnes d'entrée / colonnes ajoutées
-w_in = sum(w for _, w, added in cols if not added)
-for key, x, w, label, color in [("in", tx0, w_in, "colonnes du fichier d'entrée", ANN_COLOR),
-                                ("add", tx0 + w_in, table_w - w_in, "colonnes ajoutées par run.py (extrait : il y en a d'autres)", "#1e7a3c")]:
-    base(f"BR_{key}", "line", x + 4, ty - 8, w - 8, 0, strokeColor=color, strokeWidth=2, points=[[0, 0], [w - 8, 0]],
-         lastCommittedPoint=None, startArrowhead=None, endArrowhead=None)
-    text_el(f"BRT_{key}", label, x + 6, ty - 32, 14, align="left", color=color)
-
-
-def cell(id_, text, x, y, w, bg, color=TXT, family=2):
-    r = base(id_, "rectangle", x, y, w, CELL_H, backgroundColor=bg, strokeColor="#9a9a9a")
-    if not text:  # cellule vide : pas d'élément texte
-        return
-    tw, th = tsize(text or " ", CELL_FS, family)
-    assert tw <= w - 10, (text, tw, w)
-    t = text_el(id_ + "_t", text, x + 8, y + (CELL_H - th) / 2, CELL_FS, container=id_, align="left", color=color, family=family)
-    r["boundElements"].append({"type": "text", "id": t["id"]})
-
-
-x = tx0
-for j, (name, w, added) in enumerate(cols):
-    cell(f"H{j}", name, x, ty, w, GREEN if added else GRAY, family=3)
-    for i, (row, fictif) in enumerate(rows):
-        cell(f"C{i}_{j}", row[j], x, ty + CELL_H * (i + 1), w, "#f6f6f6" if fictif else "#ffffff",
-             color="#6a6a6a" if fictif else TXT)
-    x += w
-table_bottom = ty + CELL_H * (len(rows) + 1)
-atab = ann("aTAB", "Lignes 1 à 5 : extraits réels de fichiers codés ; la colonne llm_confidence des lignes 3 à 5 est illustrative (extraits antérieurs à ce champ). Lignes 6 à 8 (en gris) : exemples fictifs d'une ligne reprise d'un run précédent avec --cache, d'un libellé qui n'est pas un magasin (codé 99) et d'une ligne pas encore traitée.\n"
-    "« method » dit qui a posé le code : regex, llm, error (pas de code : échec du LLM, ou recherche web restée indisponible ; ligne refaite à la reprise) "
-    "ou pending (pas encore traité, par exemple avec --limit, --no-llm, ou après l'arrêt de la passe LLM sur une panne de la recherche web).\n"
-    "« cache_source » : vide pour les lignes codées par ce run. Ligne 6, le couple était déjà codé dans la sortie d'un run précédent donnée à --cache : la prédiction est reprise telle quelle, "
-    "sans regex ni LLM (method, justification, recherches… sont ceux du run d'origine), et cache_source donne la sortie du run qui l'a produite (l'origine, même si elle a été reprise plusieurs fois).\n"
-    "« regex_rules » donne les règles regex qui ont décidé, au format code-numéro-tier : 112-01A = 1re règle du code 112, "
-    "tier A (déduite de la liste annotée ; B = extension à relire). Vide si aucune règle ne reconnaît le libellé ; "
-    "pour un libellé ambigu, elle liste les règles en conflit (ex. 413-04B,652-02A) et regex_candidate_codes les codes concernés.\n"
-    "« llm_websearch » : true quand le modèle a cherché sur le web avant de répondre, ce qui est le cas par défaut (une première recherche lui est imposée).\n"
-    "« coherence_codes » : rempli par le contrôle de cohérence, à la fin du run. Lignes 4 et 5, deux écritures de la même enseigne ont reçu des codes différents (323 et 129) : "
-    "les deux lignes portent la liste des codes du groupe (ces deux lignes viennent de deux tests distincts, réunies ici comme si elles étaient dans le même fichier). "
-    "Le contrôle signale l'écart, il ne le corrige pas.\n"
-    "« llm_confidence » : confiance déclarée par le modèle (haute, moyenne, basse). Pour relire en priorité : les lignes « basse », les codes 99, "
-    "puis les lignes où coherence_codes n'est pas vide.",
-    tx0, table_bottom + 14, 150)
-# une ligne du cache du run (sous le tableau, à droite des explications : la colonne cache_source élargit le tableau)
-cx0 = atab["x"] + atab["width"] + 60
-cy0 = table_bottom + 14 + 32
-text_el("CACHE_T", "Une ligne du cache du run", cx0, cy0 - 32, 14, align="left", color="#8a6d00")
-cache_txt = ('{"label": "A KABOUL",\n "city": "ALENCON",\n "code": "411",\n "confidence": "haute",\n "justification": "A KABOUL est un\n    restaurant situé à Alençon…",\n'
-             ' "model": "…", "provider": "serper",\n "tokens": 4055,\n "searches": "[ …1 recherche web… ]",\n'
-             ' "calls": 2, "prompt_tokens": …,\n "completion_tokens": …,\n "duration_s": …, "inference_s": …,\n "search_s": …}')
-tw, th = tsize(cache_txt, 13, family=3)
-cb = base("CACHE", "rectangle", cx0, cy0, tw + 30, th + 24, backgroundColor=YELLOW, strokeColor="#9a9a9a")
-ct = text_el("CACHE_tx", cache_txt, cx0 + 15, cy0 + 12, 13, container="CACHE", align="left", family=3)
-cb["boundElements"].append({"type": "text", "id": ct["id"]})
-doc_bottom = max(bottom(atab) + 10, cy0 + th + 24)
-
 # ---------------------------------------------------------------- Cadres, titres
 frames = []
 HB = 40  # hauteur des bandeaux de titre
 for key, title, x, w, y0, y1 in [("in", "1. Entrées, cache et préparation", X_IN, W_IN, TOP - 75, bus - 25),
                                  ("rx", "2. Règles regex", X_RX, W_RX, TOP - 75, bus - 25),
                                  ("llm", "3. LLM + recherche web", X_LLM, W_LLM, TOP - 75, bus - 25),
-                                 ("out", "4. Sorties", X_OUT, W_OUT, TOP - 75, bus - 25),
-                                 ("ex", "5. Ce qui sort, concrètement : le fichier codé et le cache du run", X_IN, X_OUT + W_OUT - X_IN, bus + 105, doc_bottom + 20)]:
-    if key == "ex":
-        frames.append(base(f"F_{key}", "rectangle", x - 25, y0 - 45, w + 50, y1 - y0 + 45, strokeColor="#cccccc"))
-        frames.append(base(f"B_{key}", "rectangle", x - 25, y0 - 45, w + 50, HB, strokeColor=NAVY, backgroundColor=NAVY))
-        frames.append(text_el(f"T_{key}", title, x, y0 - 45 + (HB - 20 * LH) / 2, 20, align="left", color="#ffffff"))
-        continue
+                                 ("out", "4. Sorties", X_OUT, W_OUT, TOP - 75, bus - 25)]:
     frames.append(base(f"F_{key}", "rectangle", x - 25, y0, w + 50, y1 - y0, strokeColor="#cccccc"))
     frames.append(base(f"B_{key}", "rectangle", x - 25, y0, w + 50, HB, strokeColor=NAVY, backgroundColor=NAVY))
     frames.append(text_el(f"T_{key}", title, x, y0 + (HB - 20 * LH) / 2, 20, align="left", color="#ffffff"))
@@ -369,7 +287,7 @@ for e in elements:
     if e["type"] == "text" and e["containerId"] and by_id[e["containerId"]]["type"] != "arrow":
         c = by_id[e["containerId"]]
         assert e["width"] <= c["width"] + 1, (e["id"], e["width"], c["width"])
-solid = [e for e in elements if e["type"] in ("rectangle", "diamond", "text") and not e["id"].startswith(("F_", "T_", "B_", "TITLE", "NOTE", "H", "C", "BR", "aTAB"))
+solid = [e for e in elements if e["type"] in ("rectangle", "diamond", "text") and not e["id"].startswith(("F_", "T_", "B_", "TITLE", "NOTE"))
          and not (e["type"] == "text" and e["containerId"])]
 for i, p in enumerate(solid):
     for q in solid[i + 1:]:
